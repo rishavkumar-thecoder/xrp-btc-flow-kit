@@ -42,7 +42,8 @@ def days_in_month(ym):
 def fetch_month(ym, feed, raw_dir):
     sym = feed["symbol"]; vis = feed["vision"]
     name = "%s-1m-%s.zip" % (sym, ym)
-    url = "%s/data/%s/monthly/klines/%s/%s" % (SG.load_config()["vision_base"], vis, sym, name)
+    # Vision layout REQUIRES the interval folder: .../monthly/klines/SYMBOL/1m/SYMBOL-1m-YYYY-MM.zip
+    url = "%s/data/%s/monthly/klines/%s/1m/%s" % (SG.load_config()["vision_base"], vis, sym, name)
     tag = "%s_%s" % (vis.replace("/", "_"), sym)
     zpath = os.path.join(raw_dir, "%s_%s" % (tag, name))
     csum_path = zpath + ".CHECKSUM"
