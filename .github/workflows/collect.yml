@@ -54,7 +54,7 @@ jobs:
       - name: Push parquet to HF private dataset (permanent store)
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar-thecoder/xrp-btc-flow' }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
         run: |
           python kit/hf_store.py push --local data/parquet --prefix parquet \
             --message "collect ${{ github.event.inputs.month_from }}..${{ github.event.inputs.month_to }}"

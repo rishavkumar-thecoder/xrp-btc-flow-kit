@@ -10,7 +10,7 @@ It is never written to disk, never logged, never committed.
 """
 import os, sys, json, argparse
 
-DEFAULT_REPO = os.environ.get("HF_DATASET", "rishavkumar-thecoder/xrp-btc-flow")
+DEFAULT_REPO = os.environ.get("HF_DATASET", "rishavkumar/xrp-btc-flow")
 
 
 def _api():

@@ -21,7 +21,7 @@ Market data never touches the laptop. Code up ~90 KB, results down ~0.4 MB.
 ## Run it
 
 1. Repo **Settings → Secrets and variables → Actions** → secret `HF_TOKEN` (Hugging Face *write* token).
-   Optional variable `HF_DATASET` (default `rishavkumar-thecoder/xrp-btc-flow`).
+   Optional variable `HF_DATASET` (default `rishavkumar/xrp-btc-flow`).
    Optional secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` for push summaries.
 2. **Actions → collect → Run workflow** → `month_from=2026-08`, `month_to=2026-08`.
    This also runs the Dec 02–12 lineage gate first.
