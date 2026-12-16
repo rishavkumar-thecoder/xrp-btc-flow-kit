@@ -23,8 +23,14 @@ SERIES = [("BTC", "spot"), ("BTC", "perpetual"), ("XRP", "spot"), ("XRP", "perpe
 def read_klines(path):
     """Read a Vision kline CSV (with or without header). Normalise timestamps to MILLISECONDS.
     Vision switched ms -> microseconds on 2025-01-01; detect per file, never guess."""
+    # A BytesIO/file handle is CONSUMED by the first read_csv; rewind before every read.
+    # (Without this, real Vision zips raise EmptyDataError on the second parse.)
+    if hasattr(path, "seek"):
+        path.seek(0)
     head = pd.read_csv(path, nrows=1, header=None)
     has_header = str(head.iloc[0, 0]).strip().lower() in ("open_time", "opentime", "open time")
+    if hasattr(path, "seek"):
+        path.seek(0)
     df = pd.read_csv(path, header=0 if has_header else None)
     if not has_header:
         if df.shape[1] < 12:

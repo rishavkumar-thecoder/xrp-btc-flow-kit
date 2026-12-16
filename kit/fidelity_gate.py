@@ -41,7 +41,9 @@ def main():
     cfg = SG.load_config()
     A = SG.load_engine(a.engine, cfg)                 # G0 hash + constants
     anch = json.load(open(a.anchors, encoding="utf-8"))
-    days_map = json.load(open(a.manifest, encoding="utf-8"))
+    _m = json.load(open(a.manifest, encoding="utf-8"))
+    _m = _m.get("days", _m)          # accept {day:folder} or fetch_daily's {"days":{...},"feeds":{...}}
+    days_map = {k: (v["folder"] if isinstance(v, dict) else v) for k, v in _m.items()}
     n, lo = cfg["frozen"]["N"], cfg["frozen"]["LO"]
 
     per_day, exact_days, drift_days, trade_mismatch = {}, [], [], []
