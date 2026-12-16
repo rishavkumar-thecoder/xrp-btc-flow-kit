@@ -1,0 +1,1093 @@
+{
+ "D5_10_K1_TH5": {
+  "2026-12-02": {
+   "gross": -261.24,
+   "long_expo": 0.4181,
+   "matched_B": -268.63,
+   "medhold": 55.0,
+   "n": 11,
+   "net13": -289.84,
+   "net50": -371.24,
+   "short_expo": 0.1396,
+   "stops": 4,
+   "timing_alpha": -21.21,
+   "wins": 4
+  },
+  "2026-12-03": {
+   "gross": 850.71,
+   "long_expo": 0.1569,
+   "matched_B": 833.95,
+   "medhold": 226.0,
+   "n": 3,
+   "net13": 842.91,
+   "net50": 820.71,
+   "short_expo": 0.8132,
+   "stops": 0,
+   "timing_alpha": 8.96,
+   "wins": 3
+  },
+  "2026-12-04": {
+   "gross": 323.53,
+   "long_expo": 0.0431,
+   "matched_B": 278.6,
+   "medhold": 46.0,
+   "n": 6,
+   "net13": 307.93,
+   "net50": 263.53,
+   "short_expo": 0.1972,
+   "stops": 4,
+   "timing_alpha": 29.33,
+   "wins": 2
+  },
+  "2026-12-05": {
+   "gross": -248.94,
+   "long_expo": 0.0278,
+   "matched_B": -254.75,
+   "medhold": 6.5,
+   "n": 6,
+   "net13": -264.54,
+   "net50": -308.94,
+   "short_expo": 0.0167,
+   "stops": 5,
+   "timing_alpha": -9.79,
+   "wins": 1
+  },
+  "2026-12-06": {
+   "gross": 124.81,
+   "long_expo": 0.4507,
+   "matched_B": 37.74,
+   "medhold": 40.0,
+   "n": 9,
+   "net13": 101.41,
+   "net50": 34.81,
+   "short_expo": 0.0472,
+   "stops": 4,
+   "timing_alpha": 63.67,
+   "wins": 4
+  },
+  "2026-12-07": {
+   "gross": 249.81,
+   "long_expo": 0.2049,
+   "matched_B": 252.24,
+   "medhold": 215.0,
+   "n": 3,
+   "net13": 242.01,
+   "net50": 219.81,
+   "short_expo": 0.1667,
+   "stops": 1,
+   "timing_alpha": -10.23,
+   "wins": 1
+  },
+  "2026-12-08": {
+   "gross": -309.72,
+   "long_expo": 0.191,
+   "matched_B": -288.99,
+   "medhold": 34.0,
+   "n": 10,
+   "net13": -335.72,
+   "net50": -409.72,
+   "short_expo": 0.2,
+   "stops": 6,
+   "timing_alpha": -46.74,
+   "wins": 2
+  },
+  "2026-12-09": {
+   "gross": -219.09,
+   "long_expo": 0.434,
+   "matched_B": -240.54,
+   "medhold": 42.0,
+   "n": 5,
+   "net13": -232.09,
+   "net50": -269.09,
+   "short_expo": 0.0312,
+   "stops": 4,
+   "timing_alpha": 8.45,
+   "wins": 1
+  },
+  "2026-12-10": {
+   "gross": -166.49,
+   "long_expo": 0.0465,
+   "matched_B": -180.1,
+   "medhold": 18.0,
+   "n": 9,
+   "net13": -189.89,
+   "net50": -256.49,
+   "short_expo": 0.2938,
+   "stops": 4,
+   "timing_alpha": -9.79,
+   "wins": 3
+  },
+  "2026-12-11": {
+   "gross": -12.54,
+   "long_expo": 0.1576,
+   "matched_B": -13.73,
+   "medhold": 44.0,
+   "n": 9,
+   "net13": -35.94,
+   "net50": -102.54,
+   "short_expo": 0.234,
+   "stops": 2,
+   "timing_alpha": -22.22,
+   "wins": 4
+  },
+  "2026-12-12": {
+   "gross": 183.15,
+   "long_expo": 0.3806,
+   "matched_B": 222.03,
+   "medhold": 66.5,
+   "n": 12,
+   "net13": 151.95,
+   "net50": 63.15,
+   "short_expo": 0.2167,
+   "stops": 0,
+   "timing_alpha": -70.08,
+   "wins": 7
+  }
+ },
+ "D5_10_K1_TH5_trades": {
+  "2026-12-02": [
+   {
+    "entry": 16,
+    "exit": 72,
+    "gross": -60.0,
+    "hold": 56,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 15
+   },
+   {
+    "entry": 161,
+    "exit": 240,
+    "gross": 0.0,
+    "hold": 79,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 160
+   },
+   {
+    "entry": 326,
+    "exit": 481,
+    "gross": -60.0,
+    "hold": 155,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 325
+   },
+   {
+    "entry": 666,
+    "exit": 712,
+    "gross": -60.0,
+    "hold": 46,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 665
+   },
+   {
+    "entry": 733,
+    "exit": 781,
+    "gross": -35.05,
+    "hold": 48,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 732
+   },
+   {
+    "entry": 796,
+    "exit": 845,
+    "gross": 7.456,
+    "hold": 49,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 795
+   },
+   {
+    "entry": 885,
+    "exit": 940,
+    "gross": -60.0,
+    "hold": 55,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 884
+   },
+   {
+    "entry": 995,
+    "exit": 1104,
+    "gross": 5.35,
+    "hold": 109,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 994
+   },
+   {
+    "entry": 1142,
+    "exit": 1292,
+    "gross": 4.275,
+    "hold": 150,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1141
+   },
+   {
+    "entry": 1302,
+    "exit": 1344,
+    "gross": 5.358,
+    "hold": 42,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1301
+   },
+   {
+    "entry": 1425,
+    "exit": 1439,
+    "gross": -8.626,
+    "hold": 14,
+    "reason": "end",
+    "side": "LONG",
+    "sig": 1424
+   }
+  ],
+  "2026-12-03": [
+   {
+    "entry": 20,
+    "exit": 246,
+    "gross": 32.328,
+    "hold": 226,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 19
+   },
+   {
+    "entry": 258,
+    "exit": 1429,
+    "gross": 814.855,
+    "hold": 1171,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 257
+   },
+   {
+    "entry": 1439,
+    "exit": 1439,
+    "gross": 3.527,
+    "hold": 0,
+    "reason": "end",
+    "side": "SHORT",
+    "sig": 1438
+   }
+  ],
+  "2026-12-04": [
+   {
+    "entry": 151,
+    "exit": 209,
+    "gross": -60.0,
+    "hold": 58,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 150
+   },
+   {
+    "entry": 409,
+    "exit": 557,
+    "gross": 260.14,
+    "hold": 148,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 408
+   },
+   {
+    "entry": 841,
+    "exit": 875,
+    "gross": -60.0,
+    "hold": 34,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 840
+   },
+   {
+    "entry": 968,
+    "exit": 992,
+    "gross": -60.0,
+    "hold": 24,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 967
+   },
+   {
+    "entry": 1018,
+    "exit": 1022,
+    "gross": -60.0,
+    "hold": 4,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 1017
+   },
+   {
+    "entry": 1361,
+    "exit": 1439,
+    "gross": 303.39,
+    "hold": 78,
+    "reason": "end",
+    "side": "SHORT",
+    "sig": 1360
+   }
+  ],
+  "2026-12-05": [
+   {
+    "entry": 179,
+    "exit": 186,
+    "gross": -60.0,
+    "hold": 7,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 178
+   },
+   {
+    "entry": 259,
+    "exit": 265,
+    "gross": -60.0,
+    "hold": 6,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 258
+   },
+   {
+    "entry": 288,
+    "exit": 301,
+    "gross": -60.0,
+    "hold": 13,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 287
+   },
+   {
+    "entry": 472,
+    "exit": 505,
+    "gross": 51.062,
+    "hold": 33,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 471
+   },
+   {
+    "entry": 561,
+    "exit": 566,
+    "gross": -60.0,
+    "hold": 5,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 560
+   },
+   {
+    "entry": 1001,
+    "exit": 1001,
+    "gross": -60.0,
+    "hold": 0,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 1000
+   }
+  ],
+  "2026-12-06": [
+   {
+    "entry": 281,
+    "exit": 321,
+    "gross": 4.05,
+    "hold": 40,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 280
+   },
+   {
+    "entry": 355,
+    "exit": 377,
+    "gross": -31.035,
+    "hold": 22,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 354
+   },
+   {
+    "entry": 379,
+    "exit": 407,
+    "gross": -60.0,
+    "hold": 28,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 378
+   },
+   {
+    "entry": 618,
+    "exit": 816,
+    "gross": 288.886,
+    "hold": 198,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 617
+   },
+   {
+    "entry": 872,
+    "exit": 904,
+    "gross": -60.0,
+    "hold": 32,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 871
+   },
+   {
+    "entry": 909,
+    "exit": 1044,
+    "gross": 44.07,
+    "hold": 135,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 908
+   },
+   {
+    "entry": 1096,
+    "exit": 1132,
+    "gross": -60.0,
+    "hold": 36,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 1095
+   },
+   {
+    "entry": 1185,
+    "exit": 1355,
+    "gross": -60.0,
+    "hold": 170,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 1184
+   },
+   {
+    "entry": 1383,
+    "exit": 1439,
+    "gross": 58.839,
+    "hold": 56,
+    "reason": "end",
+    "side": "LONG",
+    "sig": 1382
+   }
+  ],
+  "2026-12-07": [
+   {
+    "entry": 286,
+    "exit": 581,
+    "gross": 344.828,
+    "hold": 295,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 285
+   },
+   {
+    "entry": 661,
+    "exit": 686,
+    "gross": -35.018,
+    "hold": 25,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 660
+   },
+   {
+    "entry": 723,
+    "exit": 938,
+    "gross": -60.0,
+    "hold": 215,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 722
+   }
+  ],
+  "2026-12-08": [
+   {
+    "entry": 84,
+    "exit": 129,
+    "gross": -60.0,
+    "hold": 45,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 83
+   },
+   {
+    "entry": 202,
+    "exit": 219,
+    "gross": -60.0,
+    "hold": 17,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 201
+   },
+   {
+    "entry": 306,
+    "exit": 348,
+    "gross": -60.0,
+    "hold": 42,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 305
+   },
+   {
+    "entry": 426,
+    "exit": 436,
+    "gross": -60.0,
+    "hold": 10,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 425
+   },
+   {
+    "entry": 451,
+    "exit": 477,
+    "gross": -10.118,
+    "hold": 26,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 450
+   },
+   {
+    "entry": 575,
+    "exit": 644,
+    "gross": 55.276,
+    "hold": 69,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 574
+   },
+   {
+    "entry": 661,
+    "exit": 886,
+    "gross": -60.0,
+    "hold": 225,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 660
+   },
+   {
+    "entry": 1054,
+    "exit": 1072,
+    "gross": -60.0,
+    "hold": 18,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 1053
+   },
+   {
+    "entry": 1304,
+    "exit": 1318,
+    "gross": -20.179,
+    "hold": 14,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1303
+   },
+   {
+    "entry": 1342,
+    "exit": 1439,
+    "gross": 25.297,
+    "hold": 97,
+    "reason": "end",
+    "side": "SHORT",
+    "sig": 1341
+   }
+  ],
+  "2026-12-09": [
+   {
+    "entry": 61,
+    "exit": 158,
+    "gross": -60.0,
+    "hold": 97,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 60
+   },
+   {
+    "entry": 387,
+    "exit": 428,
+    "gross": -60.0,
+    "hold": 41,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 386
+   },
+   {
+    "entry": 690,
+    "exit": 1176,
+    "gross": -60.0,
+    "hold": 486,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 689
+   },
+   {
+    "entry": 1301,
+    "exit": 1305,
+    "gross": -60.0,
+    "hold": 4,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 1300
+   },
+   {
+    "entry": 1397,
+    "exit": 1439,
+    "gross": 20.908,
+    "hold": 42,
+    "reason": "end",
+    "side": "LONG",
+    "sig": 1396
+   }
+  ],
+  "2026-12-10": [
+   {
+    "entry": 16,
+    "exit": 169,
+    "gross": 55.487,
+    "hold": 153,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 15
+   },
+   {
+    "entry": 191,
+    "exit": 205,
+    "gross": -60.0,
+    "hold": 14,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 190
+   },
+   {
+    "entry": 325,
+    "exit": 338,
+    "gross": -60.0,
+    "hold": 13,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 324
+   },
+   {
+    "entry": 592,
+    "exit": 784,
+    "gross": -60.0,
+    "hold": 192,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 591
+   },
+   {
+    "entry": 844,
+    "exit": 865,
+    "gross": -30.941,
+    "hold": 21,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 843
+   },
+   {
+    "entry": 1076,
+    "exit": 1140,
+    "gross": 42.564,
+    "hold": 64,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 1075
+   },
+   {
+    "entry": 1237,
+    "exit": 1251,
+    "gross": -60.0,
+    "hold": 14,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 1236
+   },
+   {
+    "entry": 1391,
+    "exit": 1409,
+    "gross": 12.801,
+    "hold": 18,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1390
+   },
+   {
+    "entry": 1438,
+    "exit": 1439,
+    "gross": -6.402,
+    "hold": 1,
+    "reason": "end",
+    "side": "LONG",
+    "sig": 1437
+   }
+  ],
+  "2026-12-11": [
+   {
+    "entry": 283,
+    "exit": 369,
+    "gross": 35.71,
+    "hold": 86,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 282
+   },
+   {
+    "entry": 434,
+    "exit": 455,
+    "gross": -49.84,
+    "hold": 21,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 433
+   },
+   {
+    "entry": 519,
+    "exit": 602,
+    "gross": -60.0,
+    "hold": 83,
+    "reason": "stop",
+    "side": "SHORT",
+    "sig": 518
+   },
+   {
+    "entry": 681,
+    "exit": 718,
+    "gross": -3.847,
+    "hold": 37,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 680
+   },
+   {
+    "entry": 786,
+    "exit": 826,
+    "gross": -60.0,
+    "hold": 40,
+    "reason": "stop",
+    "side": "LONG",
+    "sig": 785
+   },
+   {
+    "entry": 868,
+    "exit": 904,
+    "gross": 62.581,
+    "hold": 36,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 867
+   },
+   {
+    "entry": 1015,
+    "exit": 1137,
+    "gross": 53.616,
+    "hold": 122,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1014
+   },
+   {
+    "entry": 1231,
+    "exit": 1275,
+    "gross": 44.236,
+    "hold": 44,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1230
+   },
+   {
+    "entry": 1344,
+    "exit": 1439,
+    "gross": -35.001,
+    "hold": 95,
+    "reason": "end",
+    "side": "SHORT",
+    "sig": 1343
+   }
+  ],
+  "2026-12-12": [
+   {
+    "entry": 63,
+    "exit": 129,
+    "gross": 43.882,
+    "hold": 66,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 62
+   },
+   {
+    "entry": 165,
+    "exit": 190,
+    "gross": -9.002,
+    "hold": 25,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 164
+   },
+   {
+    "entry": 210,
+    "exit": 264,
+    "gross": 15.434,
+    "hold": 54,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 209
+   },
+   {
+    "entry": 267,
+    "exit": 416,
+    "gross": -11.541,
+    "hold": 149,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 266
+   },
+   {
+    "entry": 451,
+    "exit": 481,
+    "gross": -6.427,
+    "hold": 30,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 450
+   },
+   {
+    "entry": 552,
+    "exit": 619,
+    "gross": 19.211,
+    "hold": 67,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 551
+   },
+   {
+    "entry": 692,
+    "exit": 874,
+    "gross": 57.626,
+    "hold": 182,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 691
+   },
+   {
+    "entry": 921,
+    "exit": 924,
+    "gross": -11.458,
+    "hold": 3,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 920
+   },
+   {
+    "entry": 1041,
+    "exit": 1127,
+    "gross": 24.281,
+    "hold": 86,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 1040
+   },
+   {
+    "entry": 1179,
+    "exit": 1221,
+    "gross": -32.08,
+    "hold": 42,
+    "reason": "signal",
+    "side": "SHORT",
+    "sig": 1178
+   },
+   {
+    "entry": 1264,
+    "exit": 1333,
+    "gross": 14.083,
+    "hold": 69,
+    "reason": "signal",
+    "side": "LONG",
+    "sig": 1263
+   },
+   {
+    "entry": 1352,
+    "exit": 1439,
+    "gross": 79.142,
+    "hold": 87,
+    "reason": "end",
+    "side": "SHORT",
+    "sig": 1351
+   }
+  ]
+ },
+ "S10_K1_TH5": {
+  "2026-12-02": {
+   "gross": 44.09,
+   "long_expo": 0.284,
+   "matched_B": 23.9,
+   "medhold": 27.5,
+   "n": 20,
+   "net13": -7.91,
+   "net50": -155.91,
+   "short_expo": 0.2042,
+   "stops": 1,
+   "timing_alpha": -31.81,
+   "wins": 9
+  },
+  "2026-12-03": {
+   "gross": 674.43,
+   "long_expo": 0.1174,
+   "matched_B": 763.06,
+   "medhold": 65.0,
+   "n": 11,
+   "net13": 645.83,
+   "net50": 564.43,
+   "short_expo": 0.4965,
+   "stops": 2,
+   "timing_alpha": -117.23,
+   "wins": 5
+  },
+  "2026-12-04": {
+   "gross": 30.57,
+   "long_expo": 0.1153,
+   "matched_B": -89.17,
+   "medhold": 24.5,
+   "n": 16,
+   "net13": -11.03,
+   "net50": -129.43,
+   "short_expo": 0.2174,
+   "stops": 6,
+   "timing_alpha": 78.13,
+   "wins": 6
+  },
+  "2026-12-05": {
+   "gross": -862.09,
+   "long_expo": 0.2222,
+   "matched_B": -791.31,
+   "medhold": 11.0,
+   "n": 20,
+   "net13": -914.09,
+   "net50": -1062.09,
+   "short_expo": 0.1681,
+   "stops": 17,
+   "timing_alpha": -122.78,
+   "wins": 3
+  },
+  "2026-12-06": {
+   "gross": -251.81,
+   "long_expo": 0.2271,
+   "matched_B": -245.48,
+   "medhold": 23.0,
+   "n": 22,
+   "net13": -309.01,
+   "net50": -471.81,
+   "short_expo": 0.2431,
+   "stops": 7,
+   "timing_alpha": -63.52,
+   "wins": 9
+  },
+  "2026-12-07": {
+   "gross": -171.0,
+   "long_expo": 0.1861,
+   "matched_B": -109.25,
+   "medhold": 15.0,
+   "n": 13,
+   "net13": -204.8,
+   "net50": -301.0,
+   "short_expo": 0.2396,
+   "stops": 6,
+   "timing_alpha": -95.55,
+   "wins": 4
+  },
+  "2026-12-08": {
+   "gross": 166.01,
+   "long_expo": 0.1354,
+   "matched_B": 167.76,
+   "medhold": 40.0,
+   "n": 16,
+   "net13": 124.41,
+   "net50": 6.01,
+   "short_expo": 0.5181,
+   "stops": 4,
+   "timing_alpha": -43.35,
+   "wins": 7
+  },
+  "2026-12-09": {
+   "gross": 211.71,
+   "long_expo": 0.2611,
+   "matched_B": 256.44,
+   "medhold": 43.0,
+   "n": 12,
+   "net13": 180.51,
+   "net50": 91.71,
+   "short_expo": 0.1243,
+   "stops": 5,
+   "timing_alpha": -75.93,
+   "wins": 6
+  },
+  "2026-12-10": {
+   "gross": -328.59,
+   "long_expo": 0.3021,
+   "matched_B": -301.68,
+   "medhold": 23.5,
+   "n": 22,
+   "net13": -385.79,
+   "net50": -548.59,
+   "short_expo": 0.2944,
+   "stops": 8,
+   "timing_alpha": -84.11,
+   "wins": 8
+  },
+  "2026-12-11": {
+   "gross": 66.69,
+   "long_expo": 0.159,
+   "matched_B": 140.77,
+   "medhold": 21.0,
+   "n": 21,
+   "net13": 12.09,
+   "net50": -143.31,
+   "short_expo": 0.3646,
+   "stops": 2,
+   "timing_alpha": -128.68,
+   "wins": 9
+  },
+  "2026-12-12": {
+   "gross": -23.16,
+   "long_expo": 0.2076,
+   "matched_B": 36.89,
+   "medhold": 17.0,
+   "n": 29,
+   "net13": -98.56,
+   "net50": -313.16,
+   "short_expo": 0.3965,
+   "stops": 1,
+   "timing_alpha": -135.45,
+   "wins": 10
+  }
+ },
+ "bn_sha256": "3f3d9b8e1813db6f858cfabe601177f81beeca976eb4baacff4de050e63ef644",
+ "days": [
+  "2026-12-02",
+  "2026-12-03",
+  "2026-12-04",
+  "2026-12-05",
+  "2026-12-06",
+  "2026-12-07",
+  "2026-12-08",
+  "2026-12-09",
+  "2026-12-10",
+  "2026-12-11",
+  "2026-12-12"
+ ],
+ "fields": [
+  "n",
+  "gross",
+  "net13",
+  "net50",
+  "wins",
+  "stops",
+  "medhold",
+  "short_expo",
+  "long_expo",
+  "matched_B",
+  "timing_alpha"
+ ],
+ "hc_sha256": "0ef8d7bada569d5f67d373cbd6bc3830d586a128eb0db20c76659b95e578512f",
+ "source_bn": "studies\\dual_binance_dec01_12\\results_bn_pass1.json",
+ "source_hc": "confirm\\hc_vision_multiday\\results_hc.json"
+}

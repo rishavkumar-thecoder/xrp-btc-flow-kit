@@ -1,0 +1,109 @@
+# backtest.yml — STAGE 2. Pulls the saved corpus from HF, tests it on the runner,
+# and sends back ONLY a small results JSON. The laptop never downloads market data.
+name: backtest
+
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "YYYY-MM to test (blank = every day stored in HF)"
+        required: false
+        default: "2026-08"
+      trades:
+        description: "include full trade rows"
+        required: true
+        default: "true"
+  schedule:
+    - cron: "41 4 * * 1"   # weekly; public-repo cron auto-disables after 60 days idle
+
+permissions:
+  contents: read
+
+jobs:
+  backtest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: G0/G1 engine + seal + network guards
+        run: python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+
+      - name: Pull corpus from HF (runner bandwidth)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar-thecoder/xrp-btc-flow' }}
+        run: python kit/hf_store.py pull --prefix parquet --dest data_hf
+
+      - name: Rebuild day folders from parquet (same builder => bit-exact)
+        run: |
+          python - <<'PY'
+          import os, sys, glob, json
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          man = {}
+          for p in sorted(glob.glob('data_hf/parquet/*.parquet')):
+              m, skipped = PQ.unpack(p, 'data')
+              man.update(m)
+              print(p, '->', len(m), 'days; skipped', skipped or 'none')
+          os.makedirs('data', exist_ok=True)
+          json.dump(man, open('data/manifest_from_hf.json','w'), indent=1, sort_keys=True)
+          print('TOTAL DAYS', len(man))
+          PY
+
+      - name: Select month + run frozen focus set
+        run: |
+          python - <<'PY'
+          import json, os
+          m = json.load(open('data/manifest_from_hf.json'))
+          month = "${{ github.event.inputs.month }}".strip()
+          days = sorted(d for d in m if (not month or d.startswith(month)))
+          if not days:
+              raise SystemExit('no days for month=%r in HF corpus' % month)
+          open('days.txt','w').write(",".join(days))
+          print('SELECTED', len(days), 'days:', days[0], '..', days[-1])
+          PY
+          python kit/run_study.py --engine engine/analyze_locked.py \
+            --manifest data/manifest_from_hf.json --days "$(cat days.txt)" \
+            ${{ github.event.inputs.trades == 'true' && '--trades' || '' }} \
+            --out data/results/results.json
+
+      - name: Tiny summary
+        run: |
+          python - <<'PY'
+          import json, os
+          r = json.load(open('data/results/results.json'))
+          s = {k: r[k] for k in ('status','engine_sha256','config_sha256','days','certified','labels')}
+          s['cells'] = {k: {x: v['aggregate'][x] for x in (
+              'trades','net13_total','net50_total','days_net50_positive','days_net13_positive',
+              'worst_day_net13','cumulative_net13_max_drawdown_bps','top_day_share_of_total_gross',
+              'top_trade_share_of_total_gross','timing_alpha_total','ex_best_day_net13',
+              'ex_best_trade_net13','win_rate_net13','stops_total')} | {'rubric': v['aggregate']['rubric']}
+              for k, v in r['cells'].items()}
+          os.makedirs('summary', exist_ok=True)
+          json.dump(s, open('summary/summary.json','w'), indent=1, sort_keys=True)
+          print('summary bytes:', os.path.getsize('summary/summary.json'))
+          print('results bytes:', os.path.getsize('data/results/results.json'))
+          PY
+
+      - name: Telegram (optional, no-op without secrets)
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python kit/notify.py data/results/results.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: data/results/results.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: summary
+          path: summary/summary.json
+          retention-days: 90

@@ -1,0 +1,53 @@
+{
+  "kit_version": "0.1.0-PROPOSED",
+  "engine_sha256": "1dc8ca7eb15ddc0afb8458d0e028abaa69eef094cfb0e51f17727a308a0beea6",
+  "frozen": {"W": 10, "K": 1, "TH": 0.05, "STOP": 0.006, "LO": 10, "N": 1440},
+  "fees_bps_roundtrip": {"net13": 2.6, "net50": 10.0},
+  "teacher_start": "2020-01-01",
+  "teacher_end": "2026-08-31",
+  "sealed_tail_start": "2026-09-01",
+  "sealed_tail_end": "2026-11-30",
+  "tail_marker_filename": "TAIL_ONESHOT_MARKER.json",
+  "spent_days": ["2026-12-01","2026-12-02","2026-12-03","2026-12-04","2026-12-05","2026-12-06",
+                 "2026-12-07","2026-12-08","2026-12-09","2026-12-10","2026-12-11","2026-12-12"],
+  "series": [["BTC","spot"],["BTC","perpetual"],["XRP","spot"],["XRP","perpetual"]],
+  "feeds": [
+    {"asset":"BTC","market":"spot","symbol":"BTCUSDT","vision":"spot","rest":"https://data-api.binance.vision"},
+    {"asset":"BTC","market":"perpetual","symbol":"BTCUSDT","vision":"futures/um","rest":"https://fapi.binance.com","futures":true},
+    {"asset":"XRP","market":"spot","symbol":"XRPUSDT","vision":"spot","rest":"https://data-api.binance.vision"},
+    {"asset":"XRP","market":"perpetual","symbol":"XRPUSDT","vision":"futures/um","rest":"https://fapi.binance.com","futures":true}
+  ],
+  "reference_feed": {"asset":"XRP","market":"perpetual"},
+  "vision_base": "https://data.binance.vision",
+  "network_allowlist": ["data.binance.vision","data-api.binance.vision","data-stream.binance.vision",
+                        "fapi.binance.com","fstream.binance.com"],
+  "forbidden_endpoint_substrings": ["/api/v3/order","/fapi/v1/order","/sapi/","/wapi/","withdraw","userDataStream"],
+  "focus_cells": [
+    {"id":"S10_K1_TH5","windows":[10],"k":1,"th":0.05,"role":"frozen baseline anchor"},
+    {"id":"D5_10_K1_TH5","windows":[5,10],"k":1,"th":0.05,"role":"H_B_D both-sides dual"},
+    {"id":"S10_K1_TH7","windows":[10],"k":1,"th":0.07,"role":"Dec01-05 star, broke in B/C"},
+    {"id":"S20_K1_TH5","windows":[20],"k":1,"th":0.05,"role":"only watchlist cell green in B"},
+    {"id":"D20_30_K3_TH2","windows":[20,30],"k":3,"th":0.02,"role":"best-shaped combo (trade-concentrated)"},
+    {"id":"D20_30_K5_TH3","windows":[20,30],"k":5,"th":0.03,"role":"only clean B survivor, broke in C"},
+    {"id":"T5_15_30_K3_TH2","windows":[5,15,30],"k":3,"th":0.02,"role":"rubric 4/4 in A"},
+    {"id":"T5_15_30_K3_TH3","windows":[5,15,30],"k":3,"th":0.03,"role":"dual-alpha-5"},
+    {"id":"D5_20_K5_TH10","windows":[5,20],"k":5,"th":0.10,"role":"best day-shape, label WITHDRAWN (77% top trade)"},
+    {"id":"T10_15_20_K3_TH5","windows":[10,15,20],"k":3,"th":0.05,"role":"dual-alpha-5"},
+    {"id":"T10_15_20_K5_TH5","windows":[10,15,20],"k":5,"th":0.05,"role":"12-day 5/6 certification"},
+    {"id":"T10_15_20_K5_TH7","windows":[10,15,20],"k":5,"th":0.07,"role":"12-day 5/6 certification"},
+    {"id":"T5_10_20_K5_TH5","windows":[5,10,20],"k":5,"th":0.05,"role":"only loose-18 cell green in C"},
+    {"id":"T5_15_20_K3_TH5","windows":[5,15,20],"k":3,"th":0.05,"role":"dual-alpha-5"},
+    {"id":"D10_30_K1_TH5","windows":[10,30],"k":1,"th":0.05,"role":"sparse sniper family"},
+    {"id":"T5_15_20_K1_TH5","windows":[5,15,20],"k":1,"th":0.05,"role":"sparse sniper family"}
+  ],
+  "rubric": {
+    "min_green_frac_net50": 0.60,
+    "worst_day_net13_floor": -150.0,
+    "max_cum_drawdown_bps": 300.0,
+    "max_top_day_share": 0.40,
+    "max_top_trade_share": 0.50,
+    "min_trades_per_day": 1.0,
+    "note": "PROPOSED - worst-day floor vs 3-stop reality (-187.8) must be settled BEFORE any seal"
+  },
+  "results_api": {"host":"0.0.0.0","port":8080,"allow_run_trigger":false}
+}

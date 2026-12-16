@@ -1,0 +1,65 @@
+# teacher.yml — copy to .github/workflows/teacher.yml in a PUBLIC repo (minutes are free there).
+# Verified limits: GitHub-hosted job max 6 h; Free plan 20 concurrent; cache 10 GB/repo;
+# artifacts 500 MB on Free; public-repo cron auto-disables after 60 days of repo inactivity.
+# Chunk by YEAR so each job stays far under 6 h. Corpus is cached, so the ~1 GB download
+# happens once on GitHub's bandwidth, never on the laptop's.
+name: teacher-sweep
+on:
+  workflow_dispatch:
+    inputs:
+      month_from: {description: "YYYY-MM", required: true, default: "2026-08"}
+      month_to:   {description: "YYYY-MM", required: true, default: "2026-08"}
+  schedule:
+    - cron: "37 3 * * 1"   # weekly, off the top of the hour (cron can be delayed/dropped)
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -r kit/requirements.txt
+
+      - name: Restore corpus cache (teacher only)
+        uses: actions/cache@v4
+        with:
+          path: data
+          key: corpus-${{ hashFiles('kit/host_config.json') }}-${{ github.event.inputs.month_from || 'weekly' }}
+          restore-keys: corpus-
+
+      - name: Fetch Vision klines on the RUNNER's bandwidth
+        run: |
+          python kit/fetch_vision.py --root data \
+            --from "${{ github.event.inputs.month_from || '2026-08' }}" \
+            --to   "${{ github.event.inputs.month_to   || '2026-08' }}" --skip-tail
+
+      - name: Fidelity gate + focus-set study (frozen engine, teacher days only)
+        run: |
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors
+          python kit/run_study.py --engine engine/analyze_locked.py \
+            --manifest data/manifest_teacher.json --out data/results/results_teacher.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: results
+          path: data/results/*.json
+          retention-days: 30
+
+      # Laptop pulls ONLY this small file (a few hundred KB), never the corpus.
+      - name: Publish small summary
+        run: |
+          python - <<'PY'
+          import json,os
+          r=json.load(open('data/results/results_teacher.json'))
+          s={k:r[k] for k in ('status','engine_sha256','config_sha256','days','certified')}
+          s['cells']={k:{x:v['aggregate'][x] for x in ('trades','net13_total','net50_total',
+                        'days_net50_positive','worst_day_net13','top_trade_share_of_total_gross',
+                        'timing_alpha_total')} for k,v in r['cells'].items()}
+          os.makedirs('summary',exist_ok=True)
+          json.dump(s,open('summary/summary.json','w'),indent=1,sort_keys=True)
+          print('summary bytes:',os.path.getsize('summary/summary.json'))
+          PY
+      - uses: actions/upload-artifact@v4
+        with: {name: summary, path: summary/summary.json, retention-days: 90}

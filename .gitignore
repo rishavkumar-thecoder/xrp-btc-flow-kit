@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+data/
+data_anchor/
+data_hf/
+summary/
+*.parquet
+*.zip
+.env
+HF_TOKEN
+TAIL_ONESHOT_MARKER.json
