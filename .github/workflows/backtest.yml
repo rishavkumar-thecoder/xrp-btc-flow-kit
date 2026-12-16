@@ -13,8 +13,9 @@ on:
         description: "include full trade rows"
         required: true
         default: "true"
-  schedule:
-    - cron: "41 4 * * 1"   # weekly; public-repo cron auto-disables after 60 days idle
+# No schedule by design: the teacher corpus is ONE month (Aug-2026, user instruction)
+# and it is already INSPECTED/SPENT for the 16 focus cells. Re-running it weekly adds
+# zero information. Manual dispatch only.
 
 permissions:
   contents: read

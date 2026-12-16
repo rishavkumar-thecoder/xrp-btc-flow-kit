@@ -13,10 +13,17 @@ STAGE 1  collect.yml   GitHub Actions runner  ->  data.binance.vision 1m kline z
                        -> day folders -> parquet -> Hugging Face PRIVATE dataset (100 GB free)
 STAGE 2  backtest.yml  GitHub Actions runner  <-  parquet from HF
                        -> frozen engine, 16-cell focus set -> results.json (~0.4 MB) -> you
-STAGE 3  (later)       Render free web service, Singapore: forward recorder, hourly flush to HF
+STAGE 3  recorder_app.py  Render free web service (Singapore): REST T+1 forward recorder
+                       -> HF forward/ prefix (separate from teacher parquet/), self-healing
+                       on restart, /healthz keepalive via cron-job.org every 10 min
 ```
 
 Market data never touches the laptop. Code up ~90 KB, results down ~0.4 MB.
+
+**Teacher corpus = ONE month (Aug-2026), by user instruction.** `collect` is manual-dispatch
+only; `backtest` has no cron (the month is already INSPECTED/SPENT for the 16 focus cells).
+The recorder writes ONLY under `forward/` — forward days are UNSPENT and never enter the
+teacher backtest (which pulls `parquet/` only).
 
 ## Run it
 
@@ -64,5 +71,8 @@ Binance-only (4 feeds) is **not** the 16-feed committee. Multi-venue expansion i
 | `kit/fidelity_gate.py` | cloud vs published anchors |
 | `kit/selftest_offline.py` | offline guards selftest |
 | `kit/notify.py` | optional Telegram summary |
-| `kit/collector.py` | forward recorder (no orders, no keys) |
-| `kit/serve_results.py` | read-only results API |
+| `kit/collector.py` | forward recorder fetch primitives (no orders, no keys) |
+| `kit/recorder_app.py` | STAGE 3 Render web service: /healthz /status /probe + daily harvest→HF |
+| `kit/requirements-render.txt` | Render build deps |
+| `render.yaml` | Render blueprint (free, Singapore, /healthz) |
+| `kit/serve_results.py` | read-only results API (VM route; not used on Render) |

@@ -1,0 +1,24 @@
+# render.yaml — STAGE 3 blueprint: forward recorder on Render's free web service.
+# Singapore = non-US egress (Binance perp REST reachable; Bitget probe for future expansion).
+# RECORDER ONLY: no orders, no exchange keys. HF_TOKEN is the only secret (storage).
+# Free tier: 750 instance-hours/month, spins down after 15 min without inbound traffic
+# -> cron-job.org pings /healthz every 10 min. Ephemeral disk is fine: REST T+1
+# self-heals on boot (re-harvests missing days). Teacher corpus stays ONE month (Aug-2026).
+services:
+  - type: web
+    name: xrp-btc-flow-recorder
+    runtime: python
+    plan: free
+    region: singapore
+    buildCommand: pip install -r kit/requirements-render.txt
+    startCommand: python kit/recorder_app.py
+    healthCheckPath: /healthz
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: HF_TOKEN
+        sync: false
+      - key: HF_DATASET
+        value: rishavkumar/xrp-btc-flow
+      - key: RECORDER_BACKFILL_DAYS
+        value: "3"
