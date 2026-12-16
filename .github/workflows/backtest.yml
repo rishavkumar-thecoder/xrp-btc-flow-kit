@@ -32,7 +32,9 @@ jobs:
         run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
 
       - name: G0/G1 engine + seal + network guards
-        run: python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+        run: |
+          mkdir -p data data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
 
       - name: Pull corpus from HF (runner bandwidth)
         env:

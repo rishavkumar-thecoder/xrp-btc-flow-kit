@@ -1,0 +1,4 @@
+# CRITICAL: store every file byte-for-byte. Git's default CRLF->LF normalization
+# changed analyze_locked.py's sha256 (1dc8ca7e... -> cd1759e5...) and the frozen-engine
+# hash gate correctly aborted the first cloud run. Never normalize this repo.
+* -text
