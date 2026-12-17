@@ -1,0 +1,47 @@
+{
+ "grid_id": "REFINE_AUG_R2_TIGHTEN",
+ "predeclared": "2026-12-18 - the git commit timestamp of this file is the authoritative pre-declaration time (BEFORE any run)",
+ "purpose": "EXPLORATORY exit-management test on SPENT Aug-2026 teacher days ONLY. User request: test the three Dec-mined challengers (other AI's 12-day Dec01-12 comparison) on the August teacher month. Hypothesis generation for a FUTURE pre-registered one-shot on UNSPENT data. Nothing here can certify.",
+ "provenance": {
+  "dec_source": "studies/slow_rate_audit_20261217/compare_t101520_vs_d1020.py + .log (12 days Dec01-12, BN4 feeds, local 16-feed panel workstream)",
+  "selection_bias": "cells AND the tightening axis were mined on Dec01-12 by the other workstream; Aug is a DIFFERENT regime (up-month) and spent for the focus set. This is an out-of-sample-regime check of Dec-mined hypotheses, still EXPLORATORY, still not evidence.",
+  "port_rule": "sim_tighten(buf=None) must equal frozen engine A.sim(side=both) trade-for-trade on every day (hard equivalence gate, fail-closed). Tightened variants use the SAME port with buf>0; frozen engine file is never edited."
+ },
+ "tighten_spec": {
+  "warning_cell": {"windows": [10], "k": 1, "th": 0.05, "note": "W10_K1 5pp = frozen baseline signal; RAW masks (not fresh-ed), exactly as the Dec script"},
+  "buffers_bps": [null, 10, 15, 20],
+  "semantics": "after stop/signal checks at bar j, if warning fires AGAINST position: cand = C[j]*(1-buf/1e4) long / C[j]*(1+buf/1e4) short; ratchet stop only in favorable direction; effective from bar j+1; reason rm_stop iff stop moved from initial 60bps hard level",
+  "side": "both only (short-only tightening is untested code -> refused in this lane)"
+ },
+ "cells": [
+  {"id": "T10_15_20_K5_TH7", "windows": [10, 15, 20], "k": 5, "th": 0.07, "side": "both", "family": "E_exit_tighten",
+   "focus_replay": true,
+   "focus_anchor": {
+    "source": "original 16-cell Aug run (cloud_out/results.json), frozen engine, SPENT - NONE variant must reproduce EXACTLY",
+    "trades": 96, "gross_total": 413.63, "net13_total": 164.03, "net50_total": -546.37,
+    "timing_alpha_total": -325.24, "worst_day_net13": -318.54, "stops_total": 38
+   }},
+  {"id": "D10_20_K3_TH7", "windows": [10, 20], "k": 3, "th": 0.07, "side": "both", "family": "E_exit_tighten"},
+  {"id": "T10_20_30_K3_TH7", "windows": [10, 20, 30], "k": 3, "th": 0.07, "side": "both", "family": "E_exit_tighten"}
+ ],
+ "variant_count": 12,
+ "new_trials": 11,
+ "shortlist_screen": {
+  "rank_by": "timing_alpha_total",
+  "max_candidates": 3,
+  "min_trades": 15,
+  "timing_alpha_total_gt": 0.0,
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "worst_day_net13_gte": -190.0,
+  "note": "Same exploratory screen as R1. Passing does NOT certify. Formal worst-day budget (-150 vs -190) stays USER-GATED. If zero variants pass, shortlist is EMPTY and that is the honest answer."
+ },
+ "interpretation_rules": [
+  "Aug-2026 is SPENT; R2 adds 11 new exploratory trials (3 cells x 3 buffers + 2 new NONE cells); focus NONE is a descriptive reproduction anchored to the original run",
+  "multiple testing: R1 35 + R2 11 = 46 tries on one spent month; any winner is a HYPOTHESIS, not a finding",
+  "no re-run of R1 cells (none of the R2 cells appear in R1); no argmax-then-retest loop after R2 results",
+  "shortlisted variants are candidates for a FUTURE pre-registered one-shot on UNSPENT data only",
+  "forward/ recorder days and the sealed Sep-Nov tail are UNTOUCHED by this lane",
+  "Dec01-12 numbers in the user's table are LOCAL 16-feed-panel context, not cloud evidence; Aug numbers here are Binance-only 4-feed teacher"
+ ]
+}

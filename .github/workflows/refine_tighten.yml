@@ -1,0 +1,109 @@
+# refine_tighten.yml — EXPLORATORY R2 exit-management lane. SPENT Aug-2026 teacher days ONLY.
+#
+# Same isolation as refine.yml (R1): teacher parquet/ prefix hardcoded, forward/ unreachable,
+# NO cron, manual dispatch only. Grid pre-declared in kit/refine_cells_r2.json (committed
+# BEFORE the run). Runner refuses non-Aug days, sealed tail, >40 variants, non-both sides,
+# focus duplicates without anchor. HARD equivalence gate: tighten-port(buf=None) must equal
+# the frozen engine trade-for-trade on every day, else the run fails closed. Focus replay
+# NONE must reproduce the original Aug aggregate (anchor). Nothing here certifies.
+name: refine-tighten
+
+on:
+  workflow_dispatch:
+    inputs:
+      trades:
+        description: "include full trade rows in the big artifact (summary stays small)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  refine-tighten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Lane guard (teacher-only, exploratory R2)
+        run: |
+          echo "EXPLORATORY R2 lane: teacher parquet/ prefix hardcoded; forward/ unreachable."
+          echo "Aug-2026 is SPENT. This run cannot certify anything."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: G0/G1 engine + seal + network guards
+        run: |
+          mkdir -p data data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+
+      - name: Pull TEACHER corpus from HF (runner bandwidth; prefix hardcoded)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: python kit/hf_store.py pull --prefix parquet --dest data_hf
+
+      - name: Rebuild day folders from parquet (same builder => bit-exact)
+        run: |
+          python - <<'PY'
+          import sys, glob, json
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          man = {}
+          for p in sorted(glob.glob('data_hf/parquet/*.parquet')):
+              m, skipped = PQ.unpack(p, 'data', allow_out_of_range=False)
+              man.update(m)
+              print(p, '->', len(m), 'days; skipped', skipped or 'none')
+          json.dump(man, open('data/manifest_from_hf.json','w'), indent=1, sort_keys=True)
+          print('TOTAL DAYS', len(man))
+          PY
+
+      - name: Run R2 tighten grid (frozen engine + equivalence-gated port, Aug-only)
+        run: |
+          python kit/refine_tighten_study.py --engine engine/analyze_locked.py \
+            --manifest data/manifest_from_hf.json \
+            --cells kit/refine_cells_r2.json \
+            ${{ github.event.inputs.trades == 'true' && '--trades' || '' }} \
+            --out data/results/refine_tighten_results.json
+
+      - name: Tiny summary (only this reaches the laptop)
+        run: |
+          python - <<'PY'
+          import json, os
+          r = json.load(open('data/results/refine_tighten_results.json'))
+          s = {k: r[k] for k in ('status','grid_id','grid_sha256','engine_sha256','config_sha256',
+                                 'days','tighten_spec','equivalence','focus_anchor_check',
+                                 'shortlist_screen','shortlist_exploratory','screen_passed_all','labels')}
+          s['variants'] = {}
+          for k, v in r['variants'].items():
+              a = v['aggregate']
+              row = {x: a[x] for x in (
+                  'trades','gross_total','net13_total','net50_total','timing_alpha_total',
+                  'worst_day_net13','days_net50_positive','cumulative_net13_max_drawdown_bps',
+                  'top_day_share_of_total_gross','top_trade_share_of_total_gross',
+                  'ex_best_day_net13','ex_best_trade_net13','win_rate_net13','stops_total','best_day')}
+              row['extras'] = v['extras']
+              row['side'] = v['diagnostics']['side']
+              row['rubric'] = a['rubric']
+              row['params'] = {x: v[x] for x in ('cell','windows','k','th','side','family','buf_bps','focus_replay')}
+              s['variants'][k] = row
+          os.makedirs('summary', exist_ok=True)
+          json.dump(s, open('summary/refine_tighten_summary.json','w'), indent=1, sort_keys=True)
+          print('summary bytes:', os.path.getsize('summary/refine_tighten_summary.json'))
+          print('results bytes:', os.path.getsize('data/results/refine_tighten_results.json'))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refine_tighten_results
+          path: data/results/refine_tighten_results.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: refine_tighten_summary
+          path: summary/refine_tighten_summary.json
+          retention-days: 90
