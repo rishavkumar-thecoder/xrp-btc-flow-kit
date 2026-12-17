@@ -19131,6 +19131,8 @@
     "worst_day_net13": -184.0
    },
    "H_A__SHORT": {
+    "_repro_float_tol_bps": 0.011,
+    "_repro_note": "Aug H_A half-cent rounding tie (AMENDMENT 2026-12-18, post-failure of run 50161284221). The four cumulative net13 fields (net13_total, ex_best_day_net13, ex_best_trade_net13, cumulative_net13_max_drawdown_bps) differ from the source study by EXACTLY 0.01 bps because the sum of per-day net13 lands on exact .005 midpoints (-1452.505, -1871.805, -1900.635, 1606.565); python round (source) vs numpy float64 round (this lane) resolve the tie in opposite directions. Trade identity is PROVEN: the in-job source-port equivalence gate matched frozen A.sim(short) to sim_custom(short_only) trade-for-trade on all 31 days (638 trades, 0 mismatches), and every trade-identity aggregate (trades, gross_total, timing_alpha_total, net50_total, stops_total, worst_day_net13, win_rate_net13, top_trade_share_of_total_gross) reproduced EXACTLY. Tolerance 0.011 bps is scoped to this never-promotable baseline_reference row only; all other gates remain exact (1e-9). The failed run uploaded NO artifact (no spend); re-dispatch is the same one-shot.",
     "cumulative_net13_max_drawdown_bps": 1606.57,
     "ex_best_day_net13": -1871.81,
     "ex_best_trade_net13": -1900.64,

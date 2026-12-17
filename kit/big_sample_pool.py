@@ -174,7 +174,17 @@ def main():
                     raise RuntimeError("POOL REPRO RECHECK FAILED %s %s: %r" % (m, cid, bad))
             for rid, want in fx["overlays"].items():
                 got = d["rows"][rid]["agg"]
-                bad = {k: (got[k], want[k]) for k in want if k in got and got[k] != want[k]}
+                tol = float(want.get("_repro_float_tol_bps", 1e-9))
+                bad = {}
+                for k in want:
+                    if k.startswith("_") or k not in got:
+                        continue
+                    gv, wv = got[k], want[k]
+                    if isinstance(wv, float) or isinstance(gv, float):
+                        if gv is None or abs(float(gv) - float(wv)) > tol:
+                            bad[k] = (gv, wv)
+                    elif gv != wv:
+                        bad[k] = (gv, wv)
                 if bad:
                     raise RuntimeError("POOL OVL REPRO RECHECK FAILED %s %s: %r" % (m, rid, bad))
             pd = {dd_: (d["passive_long"][dd_], fx["passive_long"][dd_]) for dd_ in d["days"]

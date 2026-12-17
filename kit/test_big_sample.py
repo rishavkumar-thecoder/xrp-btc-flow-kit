@@ -156,4 +156,20 @@ ok_eq, why = RT.trades_equal(frozen, source)
 assert ok_eq, why
 ok("T12_ha_source_port_equivalence")
 
+# T13 half-cent tie tolerance is scoped + documented (Aug H_A reference row only)
+got = {"net13_total": -1452.50}; want = {"net13_total": -1452.51}
+BS.repro_check("tie_ok", got, want, ("net13_total",), tol=0.011)          # 0.01 tie absorbed
+try:
+    BS.repro_check("tie_default", got, want, ("net13_total",)); raise AssertionError("default tol accepted 0.01")
+except RuntimeError: pass
+try:
+    BS.repro_check("tie_toobig", {"net13_total": -1452.49}, want, ("net13_total",), tol=0.011)
+    raise AssertionError("0.02 drift accepted under 0.011 tol")
+except RuntimeError: pass
+assert fx["2026-08"]["overlays"]["H_A__SHORT"]["_repro_float_tol_bps"] == 0.011
+assert fx["2026-08"]["overlays"]["H_A__SHORT"]["net13_total"] == -1452.51   # published value kept
+assert "_repro_float_tol_bps" not in fx["2026-07"]["overlays"]["H_A__SHORT"]  # scoped to Aug only
+assert all("_repro_float_tol_bps" not in v for v in fx["2026-08"]["none"].values())  # NONE stays exact
+ok("T13_halfcent_tie_tolerance")
+
 print("ALL %d TESTS PASS" % len(PASS), flush=True)
