@@ -2,8 +2,9 @@
 # Singapore = non-US egress (Binance perp REST reachable; Bitget probe for future expansion).
 # RECORDER ONLY: no orders, no exchange keys. HF_TOKEN is the only secret (storage).
 # Free tier: 750 instance-hours/month, spins down after 15 min without inbound traffic
-# -> cron-job.org pings /healthz every 10 min. Ephemeral disk is fine: REST T+1
-# self-heals on boot (re-harvests missing days). Teacher corpus stays ONE month (Aug-2026).
+# -> cron-job.org pings /healthz every 10 min. Ephemeral disk is fine: Vision-zip T+1
+# self-heals at boot + HOURLY (:05); 404 = pending publication, retried, not an error.
+# Teacher corpus stays ONE month (Aug-2026).
 services:
   - type: web
     name: xrp-btc-flow-recorder

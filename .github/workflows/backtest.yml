@@ -1,21 +1,38 @@
 # backtest.yml — STAGE 2. Pulls the saved corpus from HF, tests it on the runner,
 # and sends back ONLY a small results JSON. The laptop never downloads market data.
+#
+# source=teacher (default): parquet/ prefix, Aug-2026, already INSPECTED/SPENT.
+# source=forward: forward/ prefix, recorder days (UNSPENT). A strategy run SPENDS
+#   them -> requires spend_confirm=SPEND (pre-registered one-shot only).
+# structure_only=true: schema/completeness validation, NO strategy, spends nothing.
 name: backtest
 
 on:
   workflow_dispatch:
     inputs:
       month:
-        description: "YYYY-MM to test (blank = every day stored in HF)"
+        description: "YYYY-MM filter (blank = every day of the chosen source)"
         required: false
-        default: "2026-08"
+        default: ""
+      source:
+        description: "teacher = Aug-2026 (spent) | forward = recorder days (UNSPENT)"
+        type: choice
+        options: [teacher, forward]
+        default: teacher
+      structure_only:
+        description: "validate schema only - NO strategy run, spends nothing"
+        type: boolean
+        default: false
+      spend_confirm:
+        description: "type SPEND to allow a strategy run on UNSPENT forward days"
+        required: false
+        default: ""
       trades:
         description: "include full trade rows"
         required: true
         default: "true"
 # No schedule by design: the teacher corpus is ONE month (Aug-2026, user instruction)
-# and it is already INSPECTED/SPENT for the 16 focus cells. Re-running it weekly adds
-# zero information. Manual dispatch only.
+# and it is already INSPECTED/SPENT for the 16 focus cells. Manual dispatch only.
 
 permissions:
   contents: read
@@ -25,6 +42,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     steps:
+      - name: Spend guard (forward days are UNSPENT)
+        env:
+          SRC: ${{ github.event.inputs.source }}
+          SO: ${{ github.event.inputs.structure_only }}
+          SC: ${{ github.event.inputs.spend_confirm }}
+        run: |
+          if [ "$SRC" = "forward" ] && [ "$SO" != "true" ] && [ "$SC" != "SPEND" ]; then
+            echo "::error::A forward strategy run SPENDS unspent recorder days. Re-dispatch with spend_confirm=SPEND only as the pre-registered one-shot, or use structure_only=true (always safe)."
+            exit 1
+          fi
+          echo "guard OK: source=$SRC structure_only=$SO"
+
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
@@ -41,17 +70,21 @@ jobs:
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
-        run: python kit/hf_store.py pull --prefix parquet --dest data_hf
+        run: python kit/hf_store.py pull --prefix ${{ github.event.inputs.source == 'forward' && 'forward' || 'parquet' }} --dest data_hf
 
       - name: Rebuild day folders from parquet (same builder => bit-exact)
+        env:
+          SOURCE: ${{ github.event.inputs.source }}
         run: |
           python - <<'PY'
           import os, sys, glob, json
           sys.path.insert(0, 'kit')
           import parquet_io as PQ
+          src = os.environ.get('SOURCE', 'teacher')
+          prefix = 'forward' if src == 'forward' else 'parquet'
           man = {}
-          for p in sorted(glob.glob('data_hf/parquet/*.parquet')):
-              m, skipped = PQ.unpack(p, 'data')
+          for p in sorted(glob.glob('data_hf/%s/*.parquet' % prefix)):
+              m, skipped = PQ.unpack(p, 'data', allow_out_of_range=(src == 'forward'))
               man.update(m)
               print(p, '->', len(m), 'days; skipped', skipped or 'none')
           os.makedirs('data', exist_ok=True)
@@ -59,12 +92,25 @@ jobs:
           print('TOTAL DAYS', len(man))
           PY
 
-      - name: Select month + run frozen focus set
+      - name: Structure check only (NO strategy, no spend)
+        if: github.event.inputs.structure_only == 'true'
+        env:
+          SOURCE: ${{ github.event.inputs.source }}
+        run: |
+          python kit/structure_check.py --manifest data/manifest_from_hf.json \
+            --parquet-dir data_hf --source "$SOURCE" --out summary/structure.json
+          cat summary/structure.json
+
+      - name: Select days + run frozen focus set
+        if: github.event.inputs.structure_only != 'true'
+        env:
+          SOURCE: ${{ github.event.inputs.source }}
+          MONTH: ${{ github.event.inputs.month }}
         run: |
           python - <<'PY'
           import json, os
           m = json.load(open('data/manifest_from_hf.json'))
-          month = "${{ github.event.inputs.month }}".strip()
+          month = os.environ.get('MONTH', '').strip()
           days = sorted(d for d in m if (not month or d.startswith(month)))
           if not days:
               raise SystemExit('no days for month=%r in HF corpus' % month)
@@ -73,10 +119,12 @@ jobs:
           PY
           python kit/run_study.py --engine engine/analyze_locked.py \
             --manifest data/manifest_from_hf.json --days "$(cat days.txt)" \
+            --source "$SOURCE" \
             ${{ github.event.inputs.trades == 'true' && '--trades' || '' }} \
             --out data/results/results.json
 
       - name: Tiny summary
+        if: github.event.inputs.structure_only != 'true'
         run: |
           python - <<'PY'
           import json, os
@@ -95,18 +143,27 @@ jobs:
           PY
 
       - name: Telegram (optional, no-op without secrets)
+        if: github.event.inputs.structure_only != 'true'
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python kit/notify.py data/results/results.json
 
       - uses: actions/upload-artifact@v4
+        if: github.event.inputs.structure_only != 'true'
         with:
           name: results
           path: data/results/results.json
           retention-days: 90
       - uses: actions/upload-artifact@v4
+        if: github.event.inputs.structure_only != 'true'
         with:
           name: summary
           path: summary/summary.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        if: github.event.inputs.structure_only == 'true'
+        with:
+          name: structure
+          path: summary/structure.json
           retention-days: 90

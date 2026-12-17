@@ -8,9 +8,11 @@ each COMPLETED UTC day is harvested from Binance public 1m klines (collector.py)
 validated fail-closed (panel.build_day refuses any missing minute), packed to a
 single-day parquet (parquet_io.pack) and pushed to the HF private dataset under
 forward/ — NEVER under the teacher parquet/ prefix. Klines are re-fetchable, so an
-ephemeral-disk restart loses NOTHING: on boot it re-checks the last
-RECORDER_BACKFILL_DAYS completed days against the HF forward manifest and
-re-harvests anything missing. No RAM buffer exists; the daily push IS the flush.
+ephemeral-disk restart loses NOTHING: at boot and EVERY HOUR (at :05) it re-checks
+the last RECORDER_BACKFILL_DAYS completed days against the HF forward manifest and
+re-harvests anything missing. A 404 on a daily zip means Binance has not published
+it yet (T+1 lag) -> recorded under pending_days, retried hourly, NOT an error.
+No RAM buffer exists; the per-day push IS the flush.
 
 Forward-only guard: refuses to record any day <= sealed_tail_end (2026-11-30).
 The recorder never scores, never promotes, never opens the sealed tail. Forward
@@ -24,7 +26,7 @@ HTTP (stdlib only): binds 0.0.0.0:$PORT (Render injects PORT, default 10000).
 No other endpoints. No corpus serving. No run trigger.
 """
 import os, json, time, threading, tempfile, datetime, traceback
-import urllib.request
+import urllib.request, urllib.error
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import seal_guard as SG
@@ -57,6 +59,7 @@ _LOCK = threading.Lock()
 STATE = dict(boot_utc=None, label="FORWARD_UNSPENT_RECORDER_ONLY", orders_placed=0,
              exchange_api_keys_used=0, hf_repo=HF.DEFAULT_REPO, backfill_days=BACKFILL_DAYS,
              days_pushed=[], last_harvest_utc=None, last_error=None, probe=None,
+             heal_cadence="hourly (:05)", last_heal_utc=None, pending_days={},
              teacher_prefix_untouched="parquet/ (Aug-2026 only, by user instruction)")
 
 
@@ -91,16 +94,20 @@ def _now():
 
 
 def hf_forward_manifest():
-    """Read meta/manifest_forward.json from HF; {} if absent/unreachable."""
+    """Read meta/manifest_forward.json from HF. Returns (manifest, ok).
+    ok=False means HF was UNREACHABLE (not 'empty') -> caller must not blindly
+    re-harvest already-pushed days. Absent file/repo = legitimately empty."""
     try:
         from huggingface_hub import hf_hub_download
         p = hf_hub_download(repo_id=HF.DEFAULT_REPO, repo_type="dataset",
                             filename="meta/manifest_forward.json",
                             local_dir=os.path.join(ROOT, "hf_meta"),
                             token=os.environ.get("HF_TOKEN"))
-        return json.load(open(p, encoding="utf-8"))
-    except Exception:
-        return {}
+        return json.load(open(p, encoding="utf-8")), True
+    except Exception as e:
+        if type(e).__name__ in ("EntryNotFoundError", "RepositoryNotFoundError"):
+            return {}, True
+        return {}, False
 
 
 def harvest_and_push(day, cfg, manifest):
@@ -141,20 +148,39 @@ def harvest_and_push(day, cfg, manifest):
 
 
 def self_heal(cfg):
-    """Re-harvest any of the last BACKFILL_DAYS completed days missing from HF."""
-    man = hf_forward_manifest()
+    """Re-harvest any of the last BACKFILL_DAYS completed days missing from HF.
+    Runs at boot + hourly. HTTP 404 = Vision publication lag -> pending_days,
+    retried next hour; it is NOT an error and never overwrites last_error."""
+    man, ok = hf_forward_manifest()
+    if not ok:
+        mp = os.path.join(ROOT, "manifest_forward.json")
+        if os.path.exists(mp):
+            man = json.load(open(mp, encoding="utf-8"))   # local fallback (this boot)
+        else:
+            _set(last_error="HF manifest unreachable; heal skipped (no blind re-push)",
+                 last_heal_utc=_now())
+            return
     with _LOCK:
         STATE["days_pushed"] = sorted(man)
     today = datetime.datetime.now(datetime.timezone.utc).date()
+    pending = {}
     for i in range(BACKFILL_DAYS, 0, -1):
         day = (today - datetime.timedelta(days=i)).isoformat()
         if day in man:
             continue
         try:
             harvest_and_push(day, cfg, man)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                pending[day] = "vision daily zip not published yet (T+1 lag); retried hourly"
+                print("PENDING %s: HTTP 404 (publication lag, will retry hourly)" % day, flush=True)
+            else:
+                _set(last_error="%s: %s" % (day, str(e)[:300]))
+                print("HARVEST FAIL %s: %s" % (day, e), flush=True)
         except Exception as e:
             _set(last_error="%s: %s" % (day, str(e)[:300]))
             print("HARVEST FAIL %s: %s" % (day, e), flush=True)
+    _set(pending_days=pending, last_heal_utc=_now())
 
 
 def loop():
@@ -171,7 +197,9 @@ def loop():
             _set(last_error="self_heal: " + str(e)[:300])
             traceback.print_exc()
         now = datetime.datetime.now(datetime.timezone.utc)
-        nxt = (now + datetime.timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+        nxt = now.replace(minute=5, second=0, microsecond=0)
+        if nxt <= now:
+            nxt += datetime.timedelta(hours=1)
         wait = max(60, (nxt - now).total_seconds())
         print("sleeping %.0f s until %s" % (wait, nxt.isoformat()), flush=True)
         end = time.time() + wait

@@ -167,6 +167,8 @@ def main():
     ap.add_argument("--days", default=None, help="comma list subset")
     ap.add_argument("--marker-dir", default=None)
     ap.add_argument("--trades", action="store_true", help="include full trade rows (bigger JSON)")
+    ap.add_argument("--source", choices=["teacher", "forward"], default="teacher",
+                    help="forward = recorder days (UNSPENT before this run; this run SPENDS them)")
     ap.add_argument("--config", default=SG.CFG_PATH)
     a = ap.parse_args()
 
@@ -208,13 +210,18 @@ def main():
     SG.assert_constants(A, cfg)                        # engine untouched after compute
     certified = [k for k, v in cells.items() if v["aggregate"]["rubric"]["certified"]]
     any_tail = any(m["cls"] == "sealed_tail" for m in day_meta.values())
-    out = dict(
-        status=("ONE_SHOT_SEALED_TAIL" if any_tail else "DESCRIPTIVE_TEACHER_NOT_EVIDENCE"),
-        labels=["hosted compute does not change evidence status",
+    status = ("ONE_SHOT_SEALED_TAIL" if any_tail else "DESCRIPTIVE_TEACHER_NOT_EVIDENCE")
+    labels = ["hosted compute does not change evidence status",
                 "spent days remain spent: " + ",".join([d for d in days if day_meta[d]["spent"]]) or "none spent",
                 "focus set only (no argmax over the full grid)", "engine definitions-only, constants frozen",
                 "identity USDT->USD FX, Binance-only panel", "fees net13=2.6 / net50=10.0 bps round-trip",
-                "fills = XRP-perp reference prints, zero slippage/funding", "no orders placed, no API keys"],
+                "fills = XRP-perp reference prints, zero slippage/funding", "no orders placed, no API keys"]
+    if a.source == "forward":
+        status = "ONE_SHOT_SEALED_TAIL" if any_tail else "FORWARD_SPENT_BY_THIS_RUN"
+        labels = ["FORWARD recorder days were UNSPENT before this run; this run SPENDS them for the tested cells",
+                  "one-shot discipline: any later re-run on these days is descriptive post-hoc"] + labels
+    out = dict(
+        status=status, labels=labels,
         engine_sha256=SG.sha256(a.engine), config_sha256=SG.sha256(a.config),
         kit_version=cfg["kit_version"], days=days, day_meta=day_meta,
         cells=cells, certified=certified,
