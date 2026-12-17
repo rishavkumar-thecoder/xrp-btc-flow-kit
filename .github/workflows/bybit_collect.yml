@@ -1,0 +1,88 @@
+# bybit_collect.yml — BYBIT_BY4_COLLECTION_R1. DATA-ONLY lane, GitHub runner + bandwidth.
+# Manual dispatch only. Probe mode (probe_day) proves the pipeline with NO HF push.
+# Full mode: one month per run -> isolated HF prefix parquet_bybit_YYYY-MM.
+# Canonical parquet/ (Aug) and parquet_july/ are NEVER touched. Laptop: report bytes only.
+name: bybit-collect
+
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "YYYY-MM (lane scope 2026-01..2026-08 only)"
+        required: true
+        default: "2026-01"
+      probe_day:
+        description: "YYYY-MM-DD single-day probe (no HF push); empty = full month"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: G1 engine sha gate (frozen engine untouched)
+        run: |
+          python - <<'PY'
+          import sys; sys.path.insert(0, 'kit')
+          import bybit_collect as BC, seal_guard as SG
+          cfg = BC.load_cfg()
+          print("ENGINE SHA", SG.assert_engine(BC.ENGINE, cfg))
+          PY
+
+      - name: Offline unit tests (before any network)
+        run: python kit/test_bybit_collect.py
+
+      - name: Collect BY4 (probe or full month)
+        run: |
+          if [ -n "${{ github.event.inputs.probe_day }}" ]; then
+            python kit/bybit_collect.py --root data_bybit --probe "${{ github.event.inputs.probe_day }}"
+          else
+            python kit/bybit_collect.py --root data_bybit --month "${{ github.event.inputs.month }}"
+          fi
+
+      - name: Push parquet to HF private dataset (isolated bybit prefix, full mode only)
+        if: ${{ github.event.inputs.probe_day == '' }}
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          MONTH="${{ github.event.inputs.month }}"
+          python - <<PY
+          import re, sys; sys.path.insert(0, 'kit')
+          import bybit_collect as BC
+          cfg = BC.load_cfg()
+          prefix = cfg["hf_prefix_template"].format(month="$MONTH")
+          assert re.match(cfg["hf_prefix_regex"], prefix), "PREFIX OUT OF LANE: " + prefix
+          open("bybit_prefix.txt", "w").write(prefix)
+          print("HF prefix:", prefix)
+          PY
+          PREFIX=$(cat bybit_prefix.txt)
+          python kit/hf_store.py push --local data_bybit/parquet --prefix "$PREFIX" \
+            --message "BY4 collect $MONTH (HASHLOCKED_AT_DOWNLOAD+REST_XCHECK)"
+          python - <<PY
+          import sys; sys.path.insert(0, 'kit')
+          import hf_store
+          print(hf_store.push_file('data_bybit/bybit_collect_report.json',
+                path_in_repo='meta/bybit_collect_report_$MONTH.json'))
+          PY
+
+      - name: Small artifacts only (never market data)
+        uses: actions/upload-artifact@v4
+        with:
+          name: bybit-report
+          path: |
+            data_bybit/bybit_collect_report.json
+            data_bybit/bybit_probe_report.json
+          retention-days: 90
+          if-no-files-found: warn
