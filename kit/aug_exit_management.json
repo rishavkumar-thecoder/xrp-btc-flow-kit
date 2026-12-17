@@ -1,0 +1,229 @@
+{
+ "anchor_fields": [
+  "trades",
+  "gross_total",
+  "net13_total",
+  "net50_total",
+  "timing_alpha_total",
+  "worst_day_net13",
+  "worst_day_net50",
+  "stops_total",
+  "days_net13_positive",
+  "days_net50_positive",
+  "ex_best_day_net13",
+  "ex_best_trade_net13",
+  "cumulative_net13_max_drawdown_bps",
+  "win_rate_net13"
+ ],
+ "baseline_anchors": {
+  "T10_15_20_K5_TH5": {
+   "cumulative_net13_max_drawdown_bps": 1267.2,
+   "days_net13_positive": 12,
+   "days_net50_positive": 9,
+   "ex_best_day_net13": -1646.31,
+   "ex_best_trade_net13": -1646.31,
+   "gross_total": 137.03,
+   "net13_total": -299.76,
+   "net50_total": -1542.98,
+   "stops_total": 55,
+   "timing_alpha_total": -420.34,
+   "trades": 168,
+   "win_rate_net13": 0.3929,
+   "worst_day_net13": -339.06,
+   "worst_day_net50": -383.46
+  },
+  "T10_15_20_K5_TH7": {
+   "cumulative_net13_max_drawdown_bps": 1023.06,
+   "days_net13_positive": 8,
+   "days_net50_positive": 7,
+   "ex_best_day_net13": -1182.52,
+   "ex_best_trade_net13": -1182.52,
+   "gross_total": 413.63,
+   "net13_total": 164.03,
+   "net50_total": -546.37,
+   "stops_total": 38,
+   "timing_alpha_total": -325.24,
+   "trades": 96,
+   "win_rate_net13": 0.3438,
+   "worst_day_net13": -318.54,
+   "worst_day_net50": -362.94
+  }
+ },
+ "cells": [
+  {
+   "id": "T10_15_20_K5_TH5",
+   "k": 5,
+   "label": "TH5",
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "id": "T10_15_20_K5_TH7",
+   "k": 5,
+   "label": "TH7",
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  }
+ ],
+ "engine_sha256": "1dc8ca7eb15ddc0afb8458d0e028abaa69eef094cfb0e51f17727a308a0beea6",
+ "fees_bps_roundtrip": {
+  "net13": 2.6,
+  "net50": 10.0,
+  "zero_fee": 0.0
+ },
+ "grid_id": "AUG_EXIT_MANAGEMENT_OHLC_PROXY_R1",
+ "max_total_variants": 50,
+ "methodology": {
+  "BE": "After activation excursion, stop moves to entry or entry+2.6 bps in trade direction; hard stop retained.",
+  "PT": "On first bar reaching target, partial fraction is assumed filled at exact target; remaining fraction retains hard stop and baseline max exit. If stop and target both cross same bar, stop wins (conservative ordering).",
+  "TR": "After activation, trail 20/30/40 bps from best high/low; hard stop remains; new stop activates next bar.",
+  "entry": "Frozen engine entries for TH5 and TH7 are recomputed on August, not copied from Dec 76-trade cohort.",
+  "fees": "Gross is zero-commission; Net13/Net50 are 2.6/10 bps per original trade, not per partial leg. No spread, slippage, funding, queue or market impact.",
+  "limits": "No intrabar high/low sequence; partial limit fill at target is optimistic about queue. Results are not comparable to Dec tick replay.",
+  "position": "Fixed-entry paired replay; early exits do not create replacement entries.",
+  "source": "31-day August 2026 Binance-only four-feed 1m OHLC teacher; no aggTrades.",
+  "stop_fill": "If open gaps through active stop, fill at adverse open; otherwise at stop price."
+ },
+ "source_r3_grid_sha256": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c",
+ "source_r3_run": "50126529882",
+ "source_study": "exit_management_replay_th5_th7 (21 variants; Dec aggTrades-only source)",
+ "status": "PREDECLARED_DESCRIPTIVE_PROXY_NOT_EVIDENCE",
+ "variants": [
+  {
+   "activation": 20,
+   "family": "BE",
+   "id": "BE_A20_L0p0",
+   "lock": 0.0
+  },
+  {
+   "activation": 20,
+   "family": "BE",
+   "id": "BE_A20_L2p6",
+   "lock": 2.6
+  },
+  {
+   "activation": 30,
+   "family": "BE",
+   "id": "BE_A30_L0p0",
+   "lock": 0.0
+  },
+  {
+   "activation": 30,
+   "family": "BE",
+   "id": "BE_A30_L2p6",
+   "lock": 2.6
+  },
+  {
+   "activation": 40,
+   "family": "BE",
+   "id": "BE_A40_L0p0",
+   "lock": 0.0
+  },
+  {
+   "activation": 40,
+   "family": "BE",
+   "id": "BE_A40_L2p6",
+   "lock": 2.6
+  },
+  {
+   "family": "PT",
+   "fraction": 0.25,
+   "id": "PT_T30_Q25",
+   "target": 30
+  },
+  {
+   "family": "PT",
+   "fraction": 0.5,
+   "id": "PT_T30_Q50",
+   "target": 30
+  },
+  {
+   "family": "PT",
+   "fraction": 0.25,
+   "id": "PT_T50_Q25",
+   "target": 50
+  },
+  {
+   "family": "PT",
+   "fraction": 0.5,
+   "id": "PT_T50_Q50",
+   "target": 50
+  },
+  {
+   "family": "PT",
+   "fraction": 0.25,
+   "id": "PT_T75_Q25",
+   "target": 75
+  },
+  {
+   "family": "PT",
+   "fraction": 0.5,
+   "id": "PT_T75_Q50",
+   "target": 75
+  },
+  {
+   "activation": 20,
+   "distance": 20,
+   "family": "TR",
+   "id": "TR_A20_D20"
+  },
+  {
+   "activation": 20,
+   "distance": 30,
+   "family": "TR",
+   "id": "TR_A20_D30"
+  },
+  {
+   "activation": 20,
+   "distance": 40,
+   "family": "TR",
+   "id": "TR_A20_D40"
+  },
+  {
+   "activation": 30,
+   "distance": 20,
+   "family": "TR",
+   "id": "TR_A30_D20"
+  },
+  {
+   "activation": 30,
+   "distance": 30,
+   "family": "TR",
+   "id": "TR_A30_D30"
+  },
+  {
+   "activation": 30,
+   "distance": 40,
+   "family": "TR",
+   "id": "TR_A30_D40"
+  },
+  {
+   "activation": 40,
+   "distance": 20,
+   "family": "TR",
+   "id": "TR_A40_D20"
+  },
+  {
+   "activation": 40,
+   "distance": 30,
+   "family": "TR",
+   "id": "TR_A40_D30"
+  },
+  {
+   "activation": 40,
+   "distance": 40,
+   "family": "TR",
+   "id": "TR_A40_D40"
+  }
+ ]
+}
