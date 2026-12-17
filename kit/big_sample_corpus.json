@@ -1,0 +1,66 @@
+{
+ "2026-01": {
+  "bytes": 9550501,
+  "days": 31,
+  "hf_prefix": "parquet_2026-01",
+  "parquet": "flow_2026-01.parquet",
+  "rows": 178560,
+  "source_run": "2026-01_50147413360"
+ },
+ "2026-02": {
+  "bytes": 8901793,
+  "days": 28,
+  "hf_prefix": "parquet_2026-02",
+  "parquet": "flow_2026-02.parquet",
+  "rows": 161280,
+  "source_run": "2026-02_50147981679"
+ },
+ "2026-03": {
+  "bytes": 9608128,
+  "days": 31,
+  "hf_prefix": "parquet_2026-03",
+  "parquet": "flow_2026-03.parquet",
+  "rows": 178560,
+  "source_run": "2026-03_50148532028"
+ },
+ "2026-04": {
+  "bytes": 9171169,
+  "days": 30,
+  "hf_prefix": "parquet_2026-04",
+  "parquet": "flow_2026-04.parquet",
+  "rows": 172800,
+  "source_run": "2026-04_50148954218"
+ },
+ "2026-05": {
+  "bytes": 9270159,
+  "days": 31,
+  "hf_prefix": "parquet_2026-05",
+  "parquet": "flow_2026-05.parquet",
+  "rows": 178560,
+  "source_run": "2026-05_50149300770"
+ },
+ "2026-06": {
+  "bytes": 9094732,
+  "days": 30,
+  "hf_prefix": "parquet_2026-06",
+  "parquet": "flow_2026-06.parquet",
+  "rows": 172800,
+  "source_run": "2026-06_50149711151"
+ },
+ "2026-07": {
+  "bytes": 9004194,
+  "days": 31,
+  "hf_prefix": "parquet_july",
+  "parquet": "flow_2026-07.parquet",
+  "rows": 178560,
+  "source_run": "july_50137441932"
+ },
+ "2026-08": {
+  "bytes": 9138097,
+  "days": 31,
+  "hf_prefix": "parquet",
+  "parquet": "flow_2026-08.parquet",
+  "rows": 178560,
+  "source_run": "aug_collect_cloud_out"
+ }
+}

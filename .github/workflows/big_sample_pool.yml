@@ -1,0 +1,55 @@
+# big_sample_pool.yml — cloud-side pooling of the 8 BIG_SAMPLE_R1 monthly detail artifacts.
+# Downloads details via the GitHub API (actions: read), re-verifies gates + reproduction
+# fixtures, pools 243 days (Jan–Aug 2026), applies the sealed screens + jackknife + fresh
+# Jan–Jun subset, and uploads ONE pooled summary (the only artifact the laptop downloads).
+# NO cron. Manual dispatch only, AFTER all 8 monthly runs succeeded.
+name: big-sample-pool
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_ids:
+        description: "8 monthly run ids, comma-separated (Jan..Aug order not required)"
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  pool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Lane guard
+        run: |
+          echo "BIG_SAMPLE_R1 POOL: 8 months x 535 rows -> 243-day pooled metrics."
+          echo "Cube pooled = EXPLORATORY_SPENT_NOT_EVIDENCE. Headline = overlays on fresh Jan–Jun."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow
+
+      - name: Offline unit tests (fail-closed)
+        run: python kit/test_big_sample.py
+
+      - name: Download details + pool (gates + reproduction recheck fail-closed)
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p summary
+          python kit/big_sample_pool.py \
+            --run-ids "${{ inputs.run_ids }}" \
+            --cells kit/big_sample_cells.json \
+            --corpus kit/big_sample_corpus.json \
+            --fixtures kit/big_sample_fixtures.json \
+            --out summary/pooled_jan_aug.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pooled_jan_aug
+          path: summary/pooled_jan_aug.json
+          retention-days: 90

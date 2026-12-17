@@ -1,0 +1,241 @@
+{
+ "eligible_roles": [
+  "primary_challenger",
+  "challenger_zero_fee",
+  "challenger_fee",
+  "new_hypothesis"
+ ],
+ "fresh_subset_months": [
+  "2026-01",
+  "2026-02",
+  "2026-03",
+  "2026-04",
+  "2026-05",
+  "2026-06"
+ ],
+ "grid_id": "BIG_SAMPLE_R1",
+ "honesty": [
+  "Jan\u2013Jun 2026 reserve is SPENT by this study (user-authorized big-sample test)",
+  "Jul/Aug NONE censuses + stored overlays are REPRODUCED fail-closed (exact), not re-spent",
+  "NEW rows: Jan\u2013Jun 535x6; July 8 overlays; Aug X1__10b/X1__20b only",
+  "pooled cube results are EXPLORATORY (selection bias); headline = overlays on FRESH Jan\u2013Jun subset",
+  "H_A baseline_reference NEVER promotable; forward Dec14->Jan12 untouched, sole pristine proof",
+  "one-shot: no re-runs of these rows on these months after this study",
+  "fills = Binance XRP-perp minute prints, zero slippage/funding; gross maps to 0-fee venues"
+ ],
+ "jackknife": "leave-one-month-out x8; robust flag = net13>0 AND alpha>0 in ALL 8 folds",
+ "none_census_ref": {
+  "file": "cross_audit_cells.json",
+  "rows": 524,
+  "sha256": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c"
+ },
+ "overlays": [
+  {
+   "buf_bps": 10,
+   "cell": "D10_30_K5_TH10",
+   "id": "C2__10b",
+   "k": 5,
+   "note": "C2 buffer sensitivity",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    30
+   ]
+  },
+  {
+   "buf_bps": 15,
+   "cell": "D10_30_K5_TH10",
+   "id": "C2__15b",
+   "k": 5,
+   "note": "C2 buffer sensitivity",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    30
+   ]
+  },
+  {
+   "buf_bps": 20,
+   "cell": "D10_30_K5_TH10",
+   "id": "C2__20b",
+   "k": 5,
+   "note": "sole July sealed-screen pass; 3-month zero-fee survivor",
+   "role": "primary_challenger",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    30
+   ]
+  },
+  {
+   "buf_bps": 10,
+   "cell": "T10_15_20_K5_TH7",
+   "id": "C3__10b",
+   "k": 5,
+   "note": "Dec champion + 10b",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "buf_bps": 15,
+   "cell": "T10_15_20_K5_TH7",
+   "id": "C3__15b",
+   "k": 5,
+   "note": "C3 buffer sensitivity",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "buf_bps": 20,
+   "cell": "T10_15_20_K5_TH7",
+   "id": "C3__20b",
+   "k": 5,
+   "note": "C3 buffer sensitivity",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "buf_bps": 20,
+   "cell": "T10_20_30_K5_TH10",
+   "id": "C1__20b",
+   "k": 5,
+   "note": "BOTH_ALPHA-7 member; overlay may fix concentration",
+   "role": "challenger_fee",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    20,
+    30
+   ]
+  },
+  {
+   "buf_bps": 10,
+   "cell": "T5_10_30_K5_TH10",
+   "id": "X1__10b",
+   "k": 5,
+   "note": "WR-audit: only exBT_gross>0 all-3 NONE cell; overlay NEW everywhere",
+   "role": "new_hypothesis",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    5,
+    10,
+    30
+   ]
+  },
+  {
+   "buf_bps": 20,
+   "cell": "T5_10_30_K5_TH10",
+   "id": "X1__20b",
+   "k": 5,
+   "note": "WR-audit hypothesis; overlay NEW everywhere",
+   "role": "new_hypothesis",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    5,
+    10,
+    30
+   ]
+  },
+  {
+   "buf_bps": 20,
+   "cell": "T15_20_30_K1_TH5",
+   "id": "X2__20b",
+   "k": 1,
+   "note": "BOTH_ALPHA-7 member; July NONE alpha negative",
+   "role": "new_hypothesis",
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    15,
+    20,
+    30
+   ]
+  },
+  {
+   "buf_bps": null,
+   "cell": "S10_K1_TH5",
+   "id": "H_A__SHORT",
+   "k": 1,
+   "note": "frozen H_A BN4 short proxy; NEVER promotable",
+   "role": "baseline_reference",
+   "side": "short",
+   "th": 0.05,
+   "windows": [
+    10
+   ]
+  }
+ ],
+ "pool_months": [
+  "2026-01",
+  "2026-02",
+  "2026-03",
+  "2026-04",
+  "2026-05",
+  "2026-06",
+  "2026-07",
+  "2026-08"
+ ],
+ "primary_fee_screen": {
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "min_trades": 15,
+  "net13_total_gt": 0.0,
+  "timing_alpha_total_gt": 0.0,
+  "top_trade_share_of_total_gross_lte": 0.5,
+  "worst_day_net13_gte": -150.0
+ },
+ "sensitivity_screen": {
+  "note": "report-only, cannot certify",
+  "worst_day_net13_gte": -190.0
+ },
+ "status_label": "EXPLORATORY_SPENT_JAN_AUG_NOT_EVIDENCE",
+ "tighten_spec": {
+  "port": "refine_tighten_study.sim_tighten, equivalence-gated vs frozen engine at buf None on every day of the run month",
+  "semantics": "after stop/signal checks at bar j, warning AGAINST position ratchets stop toward C[j]*(1-/+buf); favorable-only; effective j+1; rm_stop iff moved from initial 60bps hard",
+  "warning_cell": {
+   "k": 1,
+   "note": "W10_K1 5pp RAW masks, exactly as R2/R4 port",
+   "th": 0.05,
+   "windows": [
+    10
+   ]
+  }
+ },
+ "zero_fee_screen": {
+  "alpha0_def": "timing_alpha_total + 2.6*trades (matched benchmark B is fee-free)",
+  "applies_to": "ladder computed for ALL rows; zf shortlists restricted to eligible_roles",
+  "ladder_bps": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "pass_requires": "alpha0>0 AND net@2bps>0 AND ex_best_day_gross@2bps>0 AND ex_best_trade_gross@2bps>0"
+ }
+}

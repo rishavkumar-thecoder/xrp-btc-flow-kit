@@ -1,0 +1,95 @@
+# big_sample.yml — BIG_SAMPLE_R1 monthly lane. One month per dispatch (2026-01 .. 2026-08).
+# Jan–Jun = NEW spend of the reserve (user-authorized big-sample test). Jul/Aug = deterministic
+# REPRODUCTION of stored censuses/overlays (fail-closed exact fixtures) + NEW overlay gapfill
+# (Jul 8 rows, Aug 2 rows). 524 NONE + 11 overlays = 535 rows/month. forward/ unreachable.
+# NO cron. Manual dispatch only. Grid/screens/fixtures sealed at the commit BEFORE dispatch.
+# Detail artifact stays cloud-side (pooled by big_sample_pool.yml); laptop downloads only the pool.
+name: big-sample
+
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "month to run (sealed pool Jan–Aug 2026)"
+        type: choice
+        options: ["2026-01", "2026-02", "2026-03", "2026-04", "2026-05", "2026-06", "2026-07", "2026-08"]
+
+permissions:
+  contents: read
+
+jobs:
+  big-sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Lane guard (big-sample, teacher-only, nothing certifies)
+        run: |
+          echo "BIG_SAMPLE_R1 month=${{ inputs.month }}: 524 NONE census + 11 sealed overlays."
+          echo "Jan–Jun NEW spend; Jul/Aug REPRODUCTION (exact fixtures) + overlay gapfill only."
+          echo "Pooled cube = EXPLORATORY_SPENT; headline = overlays on fresh Jan–Jun subset. forward/ unreachable."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: Offline unit tests (fail-closed before any data)
+        run: python kit/test_big_sample.py
+
+      - name: G1 engine + seal guards
+        run: |
+          mkdir -p data data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+
+      - name: Pull month corpus from HF (prefix from sealed corpus map)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+          MONTH: ${{ inputs.month }}
+        run: |
+          PREFIX=$(python -c "import json,os;print(json.load(open('kit/big_sample_corpus.json'))[os.environ['MONTH']]['hf_prefix'])")
+          echo "HF prefix: $PREFIX"
+          python kit/hf_store.py pull --prefix "$PREFIX" --dest data_hf
+          echo "PREFIX=$PREFIX" >> "$GITHUB_ENV"
+
+      - name: Rebuild day folders from parquet (same builder => bit-exact)
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          python - <<'PY'
+          import sys, glob, json, os
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          prefix = os.environ['PREFIX']; month = os.environ['MONTH']
+          man = {}
+          for p in sorted(glob.glob('data_hf/%s/*.parquet' % prefix)):
+              m, skipped = PQ.unpack(p, 'data', allow_out_of_range=False)
+              man.update(m)
+              print(p, '->', len(m), 'days; skipped', skipped or 'none')
+          json.dump(man, open('data/manifest.json', 'w'), indent=1, sort_keys=True)
+          print('TOTAL DAYS', len(man))
+          PY
+
+      - name: Run monthly lane (gates G1-G6 fail-closed; Jul/Aug reproduction exact)
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          python kit/big_sample_study.py --engine engine/analyze_locked.py \
+            --month "$MONTH" \
+            --manifest data/manifest.json \
+            --parquet "data_hf/$PREFIX/flow_$MONTH.parquet" \
+            --out-detail "data/results/big_detail_$MONTH.json" \
+            --out-summary "summary/big_summary_$MONTH.json"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: big_detail_${{ inputs.month }}
+          path: data/results/big_detail_${{ inputs.month }}.json
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: big_summary_${{ inputs.month }}
+          path: summary/big_summary_${{ inputs.month }}.json
+          retention-days: 7
