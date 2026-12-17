@@ -1,0 +1,26 @@
+# keepalive.yml — pings the Render recorder's /healthz so the free instance stays awake.
+# Render free spins down after 15 min without inbound traffic; this cron pings every
+# 10 min. Public repo => free Actions minutes. NO card, NO new account needed.
+#
+# Caveats (disclosed): GitHub scheduled workflows can be delayed under load, and
+# public-repo crons auto-disable after 60 days without a repo commit. Neither loses
+# data: the recorder is REST T+1 and SELF-HEALS on wake (re-harvests missing days).
+# For punctual pings, cron-job.org (free, no card) every 10 min is an optional upgrade.
+name: keepalive
+
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Ping recorder /healthz (keeps Render free instance awake)
+        run: |
+          curl -fsS --max-time 90 https://xrp-btc-flow-recorder.onrender.com/healthz \
+            && echo " <- awake" || echo "ping failed (recorder may be waking; self-heals)"

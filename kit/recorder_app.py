@@ -30,6 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import seal_guard as SG
 import panel as P
 import collector as C
+import fetch_daily as FD
 import parquet_io as PQ
 import hf_store as HF
 
@@ -37,13 +38,18 @@ PORT = int(os.environ.get("PORT", "10000"))
 BACKFILL_DAYS = int(os.environ.get("RECORDER_BACKFILL_DAYS", "3"))
 ROOT = os.environ.get("KIT_ROOT", tempfile.mkdtemp(prefix="flow_recorder_"))
 
-# GET-only public time endpoints. Hardcoded, no user input, every path ends in
-# /time — cannot reach an order/user endpoint. Bitget is a DIAGNOSTIC probe only
-# (is Singapore non-US enough for the future 16-feed expansion?); nothing is
-# collected from it here.
+# GET-only public probes. Hardcoded, no user input, cannot reach an order/user
+# endpoint. Bitget is a DIAGNOSTIC probe only (is Singapore non-US enough for the
+# future 16-feed expansion?); nothing is collected from it here.
+#
+# IMPORTANT (measured 2026-12-17): Binance REST (data-api.binance.vision / fapi) returns
+# HTTP 418 'I'm a teapot' (WAF) from Render's datacenter IP. So the recorder harvests
+# from data.binance.vision DAILY ZIPS (S3/CloudFront) via fetch_daily — the same
+# geo-safe path proven on the GitHub runner — NOT from the REST API.
 PROBE_URLS = {
-    "binance_spot": "https://data-api.binance.vision/api/v3/time",
-    "binance_perp": "https://fapi.binance.com/fapi/v1/time",
+    "binance_vision_s3": "https://data.binance.vision/data/spot/monthly/klines/XRPUSDT/1m/XRPUSDT-1m-2026-08.zip.CHECKSUM",
+    "binance_spot_rest": "https://data-api.binance.vision/api/v3/time",
+    "binance_perp_rest": "https://fapi.binance.com/fapi/v1/time",
     "bitget_public": "https://api.bitget.com/api/v2/public/time",
 }
 
@@ -63,7 +69,8 @@ def probe():
     """GET-only geo/reachability probe. Never raises; records per-host results."""
     out = {}
     for name, url in PROBE_URLS.items():
-        assert url.startswith("https://") and url.endswith("/time"), url
+        assert url.startswith("https://"), url
+        assert url.endswith("/time") or url.endswith(".CHECKSUM"), url
         for bad in ("/order", "/sapi/", "/wapi/", "withdraw", "userDataStream"):
             assert bad not in url, url
         t0 = time.time()
@@ -107,9 +114,12 @@ def harvest_and_push(day, cfg, manifest):
                            % (day, cfg["sealed_tail_end"]))
     if not os.environ.get("HF_TOKEN"):
         raise RuntimeError("HF_TOKEN missing on this host — cannot persist (ephemeral disk)")
+    raw = os.path.join(ROOT, "raw_daily"); os.makedirs(raw, exist_ok=True)
     kls = {}
     for feed in cfg["feeds"]:
-        kls[(feed["asset"], feed["market"])] = C.fetch_day_klines(feed, day)
+        # Vision S3 daily zip (geo-safe), NOT the REST API (418 from datacenter IPs).
+        kl, _meta = FD.fetch_day_klines(day, feed, raw, cfg)
+        kls[(feed["asset"], feed["market"])] = kl
     P.build_day(kls, day, cfg)          # fail-closed validation: any missing minute raises
     pq = os.path.join(ROOT, "flow_forward_%s.parquet" % day)
     info = PQ.pack(kls, pq)
