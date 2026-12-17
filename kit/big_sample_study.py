@@ -24,6 +24,7 @@ import seal_guard as SG
 import panel as P
 import run_study as RS
 import refine_tighten_study as RT
+import cross_audit_study as CA
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 AGG16 = ("trades", "gross_total", "net13_total", "net50_total", "timing_alpha_total",
@@ -217,11 +218,24 @@ def main():
         need_eq = any(o["buf_bps"] is not None for o in ovs)
         per_buf = {o["id"]: {"per_day": {}, "rows": {}} for o in ovs}
         eq = dict(days_checked=0, trades_compared=0, mismatches=0)
+        ha_eq = dict(days_checked=0, trades_compared=0, mismatches=0)
         for day in days:
             d = panels[day]
             jd, ju = RS.joint_masks(A, d, tuple(base["windows"]), base["k"], base["th"], cache[day])
             fdn, fup = A.fresh(jd), A.fresh(ju)
             frozen = A.sim(fdn, fup, ju, jd, base["side"], d["O"], d["H"], d["L"], d["C"], lo, n)
+            # The stored Aug H_A short-only fixture was produced by cross_audit_study's
+            # static-0.6 sim_custom lane. Reproduce with that exact path, then prove it is
+            # trade-for-trade equivalent to the frozen engine before using it as the row.
+            if a.month == "2026-08" and cell == "S10_K1_TH5" and base["side"] == "short":
+                source_tr = CA.sim_custom(A, fdn, fup, ju, jd, d["O"], d["H"], d["L"], d["C"],
+                                          lo, n, side_mode="short_only", stop_mode="static_06")
+                ok, why = RT.trades_equal(frozen, source_tr)
+                if not ok:
+                    raise RuntimeError("H_A August source-port equivalence failed %s: %s" % (day, why))
+                ha_eq["days_checked"] += 1
+                ha_eq["trades_compared"] += len(frozen)
+                frozen = source_tr
             if need_eq:
                 wjd, wju = RS.joint_masks(A, d, tuple(wc["windows"]), wc["k"], wc["th"], cache[day])
                 port0 = RT.sim_tighten(A, fdn, fup, ju, jd, wju, wjd,
@@ -241,6 +255,8 @@ def main():
                 per_buf[o["id"]]["rows"][day] = rr
         if need_eq:
             equiv[cell] = eq
+        if ha_eq["days_checked"]:
+            equiv["H_A__SHORT_SOURCE_PORT"] = ha_eq
         for o in ovs:
             params = dict(cell=cell, windows=o["windows"], k=o["k"], th=o["th"], side=o["side"],
                           buf_bps=o["buf_bps"], family="OVERLAY", triples=None)

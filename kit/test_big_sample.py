@@ -12,6 +12,9 @@ import big_sample_study as BS
 import big_sample_pool as BP
 import july_validate as JV
 import refine_tighten_study as RT
+import cross_audit_study as CA
+import seal_guard as SG
+import numpy as np
 
 PASS = []
 def ok(name): PASS.append(name); print("ok %s" % name, flush=True)
@@ -137,5 +140,20 @@ assert "baseline_reference" not in elig
 assert [o["id"] for o in grid["overlays"] if o["role"] == "primary_challenger"] == ["C2__20b"]
 assert len([o for o in grid["overlays"] if o["buf_bps"] is None]) == 1  # H_A only
 ok("T11_roles")
+
+# T12 August H_A short-only source simulator is trade-for-trade equivalent to frozen A.sim.
+cfg = SG.load_config()
+A = SG.load_engine(os.path.join(HERE, "..", "engine", "analyze_locked.py"), cfg)
+n, lo = 64, 10
+O = np.full(n, 100.0); H = np.full(n, 100.2); L = np.full(n, 99.8); C = np.full(n, 100.0)
+fdn = np.zeros(n, dtype=bool); fup = np.zeros(n, dtype=bool)
+ex_dn = np.zeros(n, dtype=bool); ex_up = np.zeros(n, dtype=bool)
+fdn[12] = True; ex_dn[20] = True
+frozen = A.sim(fdn, fup, ex_dn, ex_up, "short", O, H, L, C, lo, n)
+source = CA.sim_custom(A, fdn, fup, ex_dn, ex_up, O, H, L, C, lo, n,
+                       side_mode="short_only", stop_mode="static_06")
+ok_eq, why = RT.trades_equal(frozen, source)
+assert ok_eq, why
+ok("T12_ha_source_port_equivalence")
 
 print("ALL %d TESTS PASS" % len(PASS), flush=True)
