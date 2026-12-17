@@ -36,7 +36,7 @@ api.bybit.com} on every URL AND every redirect; order/user endpoints forbidden �
 schema/symbol/side/window validation · G4b numeric spot side identification (fail-closed,
 see Amendment A1) · G5 exactly 1440 clean minutes/day/feed · G6 REST
 full-coverage cross-check · G7 parquet round-trip equality + sha256. Offline unit tests
-(16) run in-job before any network.
+(18) run in-job before any network.
 
 ## Spend accounting
 Jan–Aug BN4 strategy-spend is unchanged. BY4 is a NEW feed layer: **UNSPENT** on arrival.
@@ -96,3 +96,25 @@ map values), T14 cross-venue identification (positive / anti-correlated / ambigu
 insufficient minutes), T15 flip complement identity (perp untouched), T16 sealed-map
 contract. One-shot discipline, spend accounting, lineage tier, HF prefix isolation and
 the probe→8-months execution order are ALL unchanged.
+
+## Amendment A2 — REAL spot layout discovered (sealed BEFORE probe#5 dispatch)
+Probe#3 `50183762900` failed G4 qty conversion ('buy' found in the volume column).
+Probe#4 `50184510290` (fail-closed diagnostics + pandas pinned <3) revealed the TRUTH:
+the Bybit spot monthly CSV header NAMES are **misaligned vs the DATA**. Observed real
+rows (BTCUSDT 2026-01-01, 2M-row chunk):
+`1767225600185, 87643.4, 0.000101, buy, 0` under header `id,timestamp,price,volume,side`.
+Positional semantics: col0 = **timestamp_ms** (1767225600185 = 2026-01-01T00:00:00.185Z;
+repeated values across rows = same-ms trades, so it is NOT a trade id), col1 = **price**
+(87643.4 USDT), col2 = **qty_base** (0.000101 BTC), col3 = **side STRING** (buy/sell),
+col4 = **side NUMERIC** (0/1, buy↔0).
+
+Fix: `sniff_columns` maps this exact header POSITIONALLY (time=0, price=1, qty=2, side=3,
+side_num=4, layout=spot_positional); `norm_chunk` cross-checks side string↔numeric
+agreement (buy↔0, sell↔1) fail-closed. Side is now taken from the unambiguous STRING
+column; the G4b cross-venue flow-correlation gate remains as an independent alignment
+check. **G6 REST full-coverage** (price rel 1e-9, volume/turnover rel 1e-6, all 1440
+minutes) is the decisive validator of the positional price/qty mapping — a wrong mapping
+cannot match independent klines. Symbol authority remains the hash-locked URL (no symbol
+column). Tests now 18 (T2/T9/T13 updated to the real layout, T17 diagnostics path, T18
+spot positional end-to-end + side_num agreement). Zero spend, zero months dispatched, no
+HF push, laptop market bytes = 0; one-shot discipline unchanged.

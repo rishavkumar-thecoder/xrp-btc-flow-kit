@@ -49,9 +49,11 @@ assert c["time"] == 0 and c["side"] == 2 and c["qty"] == 3 and c["price"] == 4 a
 sp = ["id", "symbol", "price", "qty", "side", "time"]
 c2 = BC.sniff_columns(sp)
 assert c2["time"] == 5 and c2["qty"] == 3 and c2["notional"] is None
-# exact observed Bybit spot layout (probe run 50178552335): NO symbol column
+# exact observed Bybit spot layout (probe#4 50184510290): header names misaligned vs data;
+# positional truth = [ts_ms, price, qty_base, side_str, side_num]
 c3 = BC.sniff_columns(["id", "timestamp", "price", "volume", "side"])
-assert c3["symbol"] is None and c3["time"] == 1 and c3["price"] == 2 and c3["qty"] == 3 and c3["side"] == 4
+assert c3["symbol"] is None and c3["time"] == 0 and c3["price"] == 1 and c3["qty"] == 2 and c3["side"] == 3
+assert c3["side_num"] == 4 and c3["layout"] == "spot_positional"
 raises(lambda: BC.sniff_columns(["a", "b", "c"]), "missing")
 ok("header_sniff_layouts")
 
@@ -137,13 +139,16 @@ raises(lambda: BC.norm_chunk(mk(side="Unknown"), cols, "XRPUSDT", LO, HI), "side
 raises(lambda: BC.norm_chunk(mk(sym="ETHUSDT"), cols, "XRPUSDT", LO, HI), "symbol")
 raises(lambda: BC.norm_chunk(mk(size=0.0), cols, "XRPUSDT", LO, HI), "qty")
 raises(lambda: BC.norm_chunk(mk(ts=(LO - 5000) / 1e3), cols, "XRPUSDT", LO, HI), "WINDOW")
-# symbol-less spot layout: symbol check skipped (URL hash-lock + G6 REST are the authority)
+# symbol-less spot positional layout: [ts_ms, price, qty_base, side_str, side_num]
 hdr_ns = ["id", "timestamp", "price", "volume", "side"]
 cols_ns = BC.sniff_columns(hdr_ns)
-df_ns = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 1.0, "Buy"]], columns=hdr_ns)
-BC.norm_chunk(df_ns, cols_ns, "XRPUSDT", LO, HI)
-df_bad = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 1.0, "Neutral"]], columns=hdr_ns)
+df_ns = pd.DataFrame([[LO + 1000, 2.0, 1.0, "buy", 0]], columns=hdr_ns)
+t_ns, b_ns, q_ns, p_ns, _ = BC.norm_chunk(df_ns, cols_ns, "XRPUSDT", LO, HI)
+assert int(t_ns[0]) == LO + 1000 and bool(b_ns[0]) is True and q_ns[0] == 1.0 and p_ns[0] == 2.0
+df_bad = pd.DataFrame([[LO + 1000, 2.0, 1.0, "Neutral", 0]], columns=hdr_ns)
 raises(lambda: BC.norm_chunk(df_bad, cols_ns, "XRPUSDT", LO, HI), "side")
+df_dis = pd.DataFrame([[LO + 1000, 2.0, 1.0, "buy", 1]], columns=hdr_ns)  # string/num disagree
+raises(lambda: BC.norm_chunk(df_dis, cols_ns, "XRPUSDT", LO, HI), "disagree")
 ok("row_validation_fail_closed")
 
 # T10 notional cross-check gate via synthetic gz (stream_zip end-to-end)
@@ -183,22 +188,20 @@ assert hi2 - lo2 == 31 * 86400000  # year rollover
 assert sum(len(BC.month_days(m)) for m in CFG["months"]) == 243
 ok("calendar_243_days")
 
-# T13 numeric spot side mapping (exact observed probe#2 layout), fail-closed
-hdr_num = ["id", "timestamp", "price", "volume", "side"]
-cols_num = BC.sniff_columns(hdr_num)
-def mknum(side, n=1):
-    return pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 3.0, side]] * n, columns=hdr_num)
-t, b, q, p, ns = BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
+# T13 numeric side_map path on a name-based header (generic), fail-closed
+hdr_gen = ["timestamp", "symbol", "side", "size", "price"]
+cols_gen = BC.sniff_columns(hdr_gen)
+def mkg(side):
+    return pd.DataFrame([[(LO + 1000) / 1e3, "BTCUSDT", side, 3.0, 2.0]], columns=hdr_gen)
+t, b, q, p, ns = BC.norm_chunk(mkg("0"), cols_gen, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
 assert bool(b[0]) is True and q[0] == 3.0 and p[0] == 2.0
-t, b, q, p, ns = BC.norm_chunk(mknum("1"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
+t, b, q, p, ns = BC.norm_chunk(mkg("1"), cols_gen, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
 assert bool(b[0]) is False
-t, b, q, p, ns = BC.norm_chunk(mknum("1"), cols_num, "BTCUSDT", LO, HI, side_map={"0": "sell", "1": "buy"})
+t, b, q, p, ns = BC.norm_chunk(mkg("1"), cols_gen, "BTCUSDT", LO, HI, side_map={"0": "sell", "1": "buy"})
 assert bool(b[0]) is True
-raises(lambda: BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI), "side")          # no map -> fail
-raises(lambda: BC.norm_chunk(mknum("2"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP), "side")
-raises(lambda: BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI, side_map={"0": "x", "1": "buy"}), "side_map")
-mixed = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 3.0, "0"], [2, (LO + 2000) / 1e3, 2.0, 3.0, "Buy"]], columns=hdr_num)
-raises(lambda: BC.norm_chunk(mixed, cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP), "side")
+raises(lambda: BC.norm_chunk(mkg("0"), cols_gen, "BTCUSDT", LO, HI), "side")          # no map -> fail
+raises(lambda: BC.norm_chunk(mkg("2"), cols_gen, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP), "side")
+raises(lambda: BC.norm_chunk(mkg("0"), cols_gen, "BTCUSDT", LO, HI, side_map={"0": "x", "1": "buy"}), "side_map")
 ok("numeric_side_mapping_fail_closed")
 
 # T14 cross-venue side identification on synthetic correlated flows (no network)
@@ -249,9 +252,24 @@ with tempfile.TemporaryDirectory() as td:
     badp = os.path.join(td, "badqty.csv.gz")
     with gzip.open(badp, "wt", encoding="utf-8", newline="") as f:
         f.write("id,timestamp,price,volume,side\n")
-        f.write("1,%s,2.0,3.0,0\n" % ((LO + 1000) / 1e3))
-        f.write("2,%s,2.0,buy,1\n" % ((LO + 2000) / 1e3))   # volume column holds 'buy'
+        f.write("%s,2.0,1.0,buy,0\n" % (LO + 1000))
+        f.write("%s,2.0,bad,buy,0\n" % (LO + 2000))   # qty column (pos 2) holds 'bad'
     raises(lambda: BC.stream_zip(badp, "BTCUSDT", LO, HI, CFG, {}, side_map=BC.PROVISIONAL_SPOT_MAP), "could not convert")
 ok("stream_zip_diagnostics_fail_closed")
+
+# T18 spot positional stream_zip end-to-end, realistic semantics + side_num agreement
+with tempfile.TemporaryDirectory() as td:
+    gp = os.path.join(td, "spot.csv.gz")
+    with gzip.open(gp, "wt", encoding="utf-8", newline="") as f:
+        f.write("id,timestamp,price,volume,side\n")
+        f.write("%s,87643.4,0.000101,buy,0\n" % (LO + 185))
+        f.write("%s,87643.4,0.000095,sell,1\n" % (LO + 1509))
+    st = {}; part = BC.stream_zip(gp, "BTCUSDT", LO, HI, CFG, st)
+    assert st["header"] == ["id", "timestamp", "price", "volume", "side"] and st["side_values"] == ["buy", "sell"]
+    m0 = part.loc[LO]
+    assert abs(m0["quote"] - (0.000101 * 87643.4 + 0.000095 * 87643.4)) < 1e-9
+    assert abs(m0["tbq"] - 0.000101 * 87643.4) < 1e-9   # only the buy row
+    assert abs(m0["vol"] - (0.000101 + 0.000095)) < 1e-12
+ok("spot_positional_stream_zip")
 
 print("ALL %d TESTS PASS" % N[0])

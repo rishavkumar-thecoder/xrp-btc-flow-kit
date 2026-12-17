@@ -100,6 +100,14 @@ PROVISIONAL_SPOT_MAP = {"0": "buy", "1": "sell"}
 def sniff_columns(header):
     """Fail-closed header mapping for Bybit trading/spot trade CSV layouts."""
     low = [str(c).strip().lower() for c in header]
+    # Bybit SPOT monthly bulk CSV (observed probe#4 run 50184510290): header NAMES are
+    # misaligned vs DATA semantics. Real positional columns:
+    #   0=timestamp_ms, 1=price, 2=qty_base, 3=side_str(buy/sell), 4=side_num(0/1)
+    # header reads [id,timestamp,price,volume,side]. Map POSITIONALLY, fail-closed;
+    # G6 REST (price/volume/turnover) + side_num agreement are the decisive integrity gates.
+    if low == ["id", "timestamp", "price", "volume", "side"]:
+        return dict(time=0, symbol=None, side=3, qty=2, price=1, notional=None,
+                    side_num=4, header=low, layout="spot_positional")
     def find(cands, name):
         for c in cands:
             if c in low:
@@ -112,7 +120,7 @@ def sniff_columns(header):
                 side=find(["side"], "side"), qty=find(QTY_COLS, "qty"),
                 price=find(["price"], "price"),
                 notional=(low.index("foreignnotional") if "foreignnotional" in low else None),
-                header=low)
+                side_num=None, header=low, layout="name_based")
 
 
 def to_ms(vals):
@@ -143,6 +151,10 @@ def norm_chunk(df, cols, symbol, lo_ms, hi_ms, side_map=None):
         is_buy = (mapped == "buy").to_numpy()
     else:
         raise RuntimeError("SCHEMA: bad side values %s" % sorted(side.unique())[:5])
+    if cols.get("side_num") is not None:
+        sn = df.iloc[:, cols["side_num"]].astype(str).str.strip().to_numpy()
+        if not (sn == np.where(is_buy, "0", "1")).all():
+            raise RuntimeError("SCHEMA: side string/numeric disagree (want buy<->0, sell<->1)")
     qty = df.iloc[:, cols["qty"]].astype("float64").to_numpy()
     px = df.iloc[:, cols["price"]].astype("float64").to_numpy()
     if not ((qty > 0).all() and (px > 0).all() and np.isfinite(qty).all() and np.isfinite(px).all()):
