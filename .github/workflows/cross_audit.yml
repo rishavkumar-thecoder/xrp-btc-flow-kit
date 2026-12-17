@@ -1,0 +1,82 @@
+# cross_audit.yml — DESCRIPTIVE cross-dataset census lane. SPENT Aug-2026 teacher days ONLY.
+#
+# Same isolation as refine.yml / refine_tighten.yml: teacher parquet/ prefix hardcoded,
+# forward/ unreachable, NO cron, manual dispatch only. Grid pre-declared in
+# kit/cross_audit_cells.json (committed BEFORE the run). Runner refuses non-Aug days /
+# sealed tail, caps total variants at the pre-declared 600, equivalence-gates the
+# sim_custom + tighten ports trade-for-trade vs the frozen engine EVERY day, and
+# reproduces all 53 embedded Aug anchors EXACTLY (fail closed). Nothing here certifies.
+name: cross-audit
+
+on:
+  workflow_dispatch:
+    inputs:
+      trades:
+        description: "unused (census keeps per-day metrics only); kept for lane parity"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cross-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Lane guard (teacher-only, descriptive census)
+        run: |
+          echo "DESCRIPTIVE census lane: teacher parquet/ prefix hardcoded; forward/ unreachable."
+          echo "Aug-2026 is SPENT. 500+ variants on two spent windows = hypothesis census, NOT evidence."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: G0/G1 engine + seal + network guards
+        run: |
+          mkdir -p data data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+
+      - name: Pull TEACHER corpus from HF (runner bandwidth; prefix hardcoded)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: python kit/hf_store.py pull --prefix parquet --dest data_hf
+
+      - name: Rebuild day folders from parquet (same builder => bit-exact)
+        run: |
+          python - <<'PY'
+          import sys, glob, json
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          man = {}
+          for p in sorted(glob.glob('data_hf/parquet/*.parquet')):
+              m, skipped = PQ.unpack(p, 'data', allow_out_of_range=False)
+              man.update(m)
+              print(p, '->', len(m), 'days; skipped', skipped or 'none')
+          json.dump(man, open('data/manifest_from_hf.json','w'), indent=1, sort_keys=True)
+          print('TOTAL DAYS', len(man))
+          PY
+
+      - name: Run census (frozen engine + equivalence-gated ports, Aug-only, anchors fail-closed)
+        run: |
+          python kit/cross_audit_study.py --engine engine/analyze_locked.py \
+            --manifest data/manifest_from_hf.json \
+            --cells kit/cross_audit_cells.json \
+            --out data/results/cross_audit_results.json \
+            --summary summary/cross_audit_summary.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross_audit_results
+          path: data/results/cross_audit_results.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cross_audit_summary
+          path: summary/cross_audit_summary.json
+          retention-days: 90
