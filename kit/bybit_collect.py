@@ -207,7 +207,29 @@ def stream_zip(path, symbol, lo_ms, hi_ms, cfg, stats, side_map=None):
                 cols = sniff_columns(list(ch.columns))
                 stats["header"] = cols["header"]
                 stats["side_values"] = sorted(ch.iloc[:, cols["side"]].astype(str).str.strip().str.lower().unique())[:8]
-            t_ms, is_buy, qty, px, ns = norm_chunk(ch, cols, symbol, lo_ms, hi_ms, side_map=side_map)
+                print("SCHEMA %s header=%s map=%s side_sample=%s" % (
+                    symbol, cols["header"],
+                    {k: cols[k] for k in ("time", "symbol", "side", "qty", "price")},
+                    stats["side_values"]), flush=True)
+            try:
+                t_ms, is_buy, qty, px, ns = norm_chunk(ch, cols, symbol, lo_ms, hi_ms, side_map=side_map)
+            except Exception as e:
+                print("SCHEMA FAIL %s rows=%d: %s" % (symbol, len(ch), e), flush=True)
+                print("HEADER %s" % list(ch.columns), flush=True)
+                print("COLMAP %s" % cols, flush=True)
+                print("DTYPES %s" % ch.dtypes.astype(str).to_dict(), flush=True)
+                print("HEAD3\n%s" % ch.head(3).to_string(), flush=True)
+                for nm, ix in (("qty", cols["qty"]), ("price", cols["price"])):
+                    col = ch.iloc[:, ix]
+                    bad = col[pd.to_numeric(col, errors="coerce").isna()]
+                    if len(bad):
+                        print("BAD %s n=%d sample=%s idx=%s" % (nm, len(bad), bad.head(5).tolist(), bad.index[:5].tolist()), flush=True)
+                        print("CONTEXT\n%s" % ch.loc[bad.index[:3]].to_string(), flush=True)
+                scol = ch.iloc[:, cols["side"]].astype(str).str.strip().str.lower()
+                sbad = scol[~scol.isin(["buy", "sell", "0", "1"])]
+                if len(sbad):
+                    print("BAD side n=%d sample=%s" % (len(sbad), sbad.head(5).tolist()), flush=True)
+                raise
             part = merge_parts(part, agg_part(t_ms, is_buy, qty, px, rows))
             rows += len(ch)
             if ns is not None:

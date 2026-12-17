@@ -244,4 +244,14 @@ BC.side_contract(BC.PROVISIONAL_SPOT_MAP, BC.PROVISIONAL_SPOT_MAP)
 raises(lambda: BC.side_contract({"0": "sell", "1": "buy"}, BC.PROVISIONAL_SPOT_MAP), "MISMATCH")
 ok("side_contract_fail_closed")
 
+# T17 stream_zip fail-closed diagnostics path executes cleanly on a bad qty row
+with tempfile.TemporaryDirectory() as td:
+    badp = os.path.join(td, "badqty.csv.gz")
+    with gzip.open(badp, "wt", encoding="utf-8", newline="") as f:
+        f.write("id,timestamp,price,volume,side\n")
+        f.write("1,%s,2.0,3.0,0\n" % ((LO + 1000) / 1e3))
+        f.write("2,%s,2.0,buy,1\n" % ((LO + 2000) / 1e3))   # volume column holds 'buy'
+    raises(lambda: BC.stream_zip(badp, "BTCUSDT", LO, HI, CFG, {}, side_map=BC.PROVISIONAL_SPOT_MAP), "could not convert")
+ok("stream_zip_diagnostics_fail_closed")
+
 print("ALL %d TESTS PASS" % N[0])
