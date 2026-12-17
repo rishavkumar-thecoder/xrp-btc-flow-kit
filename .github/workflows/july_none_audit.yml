@@ -1,0 +1,65 @@
+# july_none_audit.yml — Descriptive July-2026 census, NONE-only (524 cells, static 0.6% stop).
+# Pulls parquet_july/ ONLY; Aug parquet/ and forward/ untouched; manual dispatch only.
+name: july-none-audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  july-none-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Lane guard (July-only, NONE-only, descriptive)
+        run: |
+          echo "JULY-ONLY NONE-ONLY lane: parquet_july/ prefix hardcoded; forward/ and Aug unreachable."
+          echo "Runs all 524 base/grid + mixed-k cells with static 0.6% stop (no tightening, no BE/PT/TR)."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: G0/G1 engine + seal + network guards
+        run: |
+          mkdir -p data summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+
+      - name: Pull JULY corpus from HF (runner bandwidth; parquet_july/ prefix hardcoded)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: python kit/hf_store.py pull --prefix parquet_july --dest data_hf
+
+      - name: Rebuild July day folders from parquet
+        run: |
+          python - <<'PY'
+          import sys, glob, json
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          man = {}
+          for p in sorted(glob.glob('data_hf/parquet_july/*.parquet')):
+              m, skipped = PQ.unpack(p, 'data', allow_out_of_range=True)
+              man.update(m)
+              print(p, '->', len(m), 'days; skipped', skipped or 'none')
+          json.dump(man, open('data/manifest_july.json','w'), indent=1, sort_keys=True)
+          print('TOTAL JULY DAYS', len(man))
+          PY
+
+      - name: Run July NONE-only census (524 cells, frozen engine)
+        run: |
+          python kit/july_none_study.py --engine engine/analyze_locked.py \
+            --manifest data/manifest_july.json \
+            --cells kit/cross_audit_cells.json \
+            --summary summary/july_none_summary.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: july_none_summary
+          path: summary/july_none_summary.json
+          retention-days: 90
