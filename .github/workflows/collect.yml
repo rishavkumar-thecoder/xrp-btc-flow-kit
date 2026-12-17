@@ -58,8 +58,21 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
         run: |
-          python kit/hf_store.py push --local data/parquet --prefix parquet \
-            --message "collect ${{ github.event.inputs.month_from }}..${{ github.event.inputs.month_to }}"
+          # Lane isolation: the canonical parquet/ prefix is the AUG-2026 teacher lane ONLY.
+          # Every other month window lands under its own prefix so Aug research pulls
+          # (hf_store.py pull --prefix parquet) can never see non-Aug days.
+          FROM="${{ github.event.inputs.month_from }}"
+          TO="${{ github.event.inputs.month_to }}"
+          if [ "$FROM" = "2026-08" ] && [ "$TO" = "2026-08" ]; then
+            PREFIX="parquet"
+          elif [ "$FROM" = "$TO" ]; then
+            PREFIX="parquet_$FROM"
+          else
+            PREFIX="parquet_${FROM}_${TO}"
+          fi
+          echo "HF prefix: $PREFIX"
+          python kit/hf_store.py push --local data/parquet --prefix "$PREFIX" \
+            --message "collect $FROM..$TO"
           python - <<'PY'
           import os, sys
           sys.path.insert(0, 'kit')

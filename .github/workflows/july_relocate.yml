@@ -1,0 +1,57 @@
+# One-shot relocation: July-2026 teacher parquet was collected into parquet/ (the
+# Aug-2026 research lane prefix). Aug workflows pull the WHOLE parquet/ prefix, so
+# July must live under its own prefix. This moves it and proves the Aug lane is clean.
+name: july-relocate
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  july-relocate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install huggingface_hub
+
+      - name: Move July parquet out of the Aug-lane prefix (verify-before-delete)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import HfApi, hf_hub_download
+          repo = os.environ.get("HF_DATASET", "rishavkumar/xrp-btc-flow")
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          src = "parquet/flow_2026-07.parquet"
+          dst = "parquet_july/flow_2026-07.parquet"
+          files = api.list_repo_files(repo_id=repo, repo_type="dataset")
+          if src not in files:
+              raise SystemExit("SOURCE MISSING: %s (already moved?)" % src)
+          p = hf_hub_download(repo_id=repo, filename=src, repo_type="dataset",
+                              token=os.environ["HF_TOKEN"])
+          api.upload_file(path_or_fileobj=p, path_in_repo=dst, repo_id=repo, repo_type="dataset",
+                          commit_message="isolate July-2026 teacher under parquet_july/ (Aug lane untouched)")
+          # Verify destination exists BEFORE deleting the source.
+          files2 = api.list_repo_files(repo_id=repo, repo_type="dataset")
+          if dst not in files2:
+              raise SystemExit("DEST NOT VERIFIED - refusing to delete source")
+          api.delete_file(path_in_repo=src, repo_id=repo, repo_type="dataset",
+                          commit_message="remove July from Aug-lane parquet/ prefix")
+          files3 = api.list_repo_files(repo_id=repo, repo_type="dataset")
+          par = sorted(f for f in files3 if f.startswith("parquet/"))
+          jul = sorted(f for f in files3 if f.startswith("parquet_july/"))
+          print("parquet/ now:", par)
+          print("parquet_july/ now:", jul)
+          assert "parquet/flow_2026-08.parquet" in par, "AUG PARQUET MISSING!"
+          assert not any("2026-07" in f for f in par), "JULY STILL IN AUG LANE!"
+          assert dst in jul
+          print("RELOCATE OK: Aug lane clean, July isolated, Aug parquet intact")
+          PY
