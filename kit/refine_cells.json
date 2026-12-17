@@ -1,0 +1,75 @@
+{
+ "grid_id": "REFINE_AUG_R1",
+ "predeclared": "2026-12-18 - the git commit timestamp of this file is the authoritative pre-declaration time (BEFORE any run)",
+ "purpose": "EXPLORATORY refinement on SPENT Aug-2026 teacher days only. Hypothesis generation for a FUTURE pre-registered one-shot on UNSPENT data (forward month ~2027-01-13 or sealed tail). Nothing in this grid can certify.",
+ "diagnostic_basis": {
+  "source": "cloud_out/aug_diagnostics.json (local, from the spent Aug 16-cell run)",
+  "findings": [
+   "all 16 focus cells timing_alpha negative (best gap -58.6: T5_15_20_K1_TH5)",
+   "stop bleed: 779 stops x -60bps = -46741 gross pooled vs +54043 from signal/end exits",
+   "side asymmetry: LONG net13 +7014 vs SHORT -10140 (Aug passive +2917bps, 14/31 up days)",
+   "fee sensitivity: high-freq cells die at net50; sparse cells survive fees but fail concentration",
+   "engine sim supports side both|short only; long-only would require an engine edit (FORBIDDEN)"
+  ]
+ },
+ "hypotheses": {
+  "A_th_ladder": "higher thresholds -> fewer, stronger joint signals -> less stop bleed + fees (17 cells)",
+  "B_long_windows": "60m smoothing -> fewer whipsaw stops in trend regime (8 cells)",
+  "C_sparse_sniper_k1": "extend the two best-shaped k=1 families up the th ladder (6 cells)",
+  "D_short_only_diagnostic": "isolate the short leg under joint masks (trade sequencing differs from 'both'); expected weak in an up-month - diagnostic, not a candidate family (4 cells)"
+ },
+ "cells": [
+  {"id": "D10_30_K3_TH7", "windows": [10, 30], "k": 3, "th": 0.07, "side": "both", "family": "A"},
+  {"id": "D10_30_K3_TH10", "windows": [10, 30], "k": 3, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "D10_30_K3_TH15", "windows": [10, 30], "k": 3, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "D10_30_K5_TH7", "windows": [10, 30], "k": 5, "th": 0.07, "side": "both", "family": "A"},
+  {"id": "D10_30_K5_TH10", "windows": [10, 30], "k": 5, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "D10_30_K5_TH15", "windows": [10, 30], "k": 5, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "D20_30_K3_TH7", "windows": [20, 30], "k": 3, "th": 0.07, "side": "both", "family": "A"},
+  {"id": "D20_30_K3_TH10", "windows": [20, 30], "k": 3, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "D20_30_K3_TH15", "windows": [20, 30], "k": 3, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "D20_30_K5_TH7", "windows": [20, 30], "k": 5, "th": 0.07, "side": "both", "family": "A"},
+  {"id": "D20_30_K5_TH10", "windows": [20, 30], "k": 5, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "D20_30_K5_TH15", "windows": [20, 30], "k": 5, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "T10_15_20_K3_TH7", "windows": [10, 15, 20], "k": 3, "th": 0.07, "side": "both", "family": "A"},
+  {"id": "T10_15_20_K3_TH10", "windows": [10, 15, 20], "k": 3, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "T10_15_20_K3_TH15", "windows": [10, 15, 20], "k": 3, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "T10_15_20_K5_TH10", "windows": [10, 15, 20], "k": 5, "th": 0.10, "side": "both", "family": "A"},
+  {"id": "T10_15_20_K5_TH15", "windows": [10, 15, 20], "k": 5, "th": 0.15, "side": "both", "family": "A"},
+  {"id": "D30_60_K3_TH5", "windows": [30, 60], "k": 3, "th": 0.05, "side": "both", "family": "B"},
+  {"id": "D30_60_K3_TH10", "windows": [30, 60], "k": 3, "th": 0.10, "side": "both", "family": "B"},
+  {"id": "D30_60_K5_TH5", "windows": [30, 60], "k": 5, "th": 0.05, "side": "both", "family": "B"},
+  {"id": "D30_60_K5_TH10", "windows": [30, 60], "k": 5, "th": 0.10, "side": "both", "family": "B"},
+  {"id": "S60_K3_TH5", "windows": [60], "k": 3, "th": 0.05, "side": "both", "family": "B"},
+  {"id": "S60_K3_TH10", "windows": [60], "k": 3, "th": 0.10, "side": "both", "family": "B"},
+  {"id": "S60_K5_TH5", "windows": [60], "k": 5, "th": 0.05, "side": "both", "family": "B"},
+  {"id": "S60_K5_TH10", "windows": [60], "k": 5, "th": 0.10, "side": "both", "family": "B"},
+  {"id": "D10_30_K1_TH7", "windows": [10, 30], "k": 1, "th": 0.07, "side": "both", "family": "C"},
+  {"id": "D10_30_K1_TH10", "windows": [10, 30], "k": 1, "th": 0.10, "side": "both", "family": "C"},
+  {"id": "D10_30_K1_TH15", "windows": [10, 30], "k": 1, "th": 0.15, "side": "both", "family": "C"},
+  {"id": "T5_15_20_K1_TH7", "windows": [5, 15, 20], "k": 1, "th": 0.07, "side": "both", "family": "C"},
+  {"id": "T5_15_20_K1_TH10", "windows": [5, 15, 20], "k": 1, "th": 0.10, "side": "both", "family": "C"},
+  {"id": "T5_15_20_K1_TH15", "windows": [5, 15, 20], "k": 1, "th": 0.15, "side": "both", "family": "C"},
+  {"id": "D10_30_K3_TH5_SH", "windows": [10, 30], "k": 3, "th": 0.05, "side": "short", "family": "D"},
+  {"id": "D10_30_K5_TH5_SH", "windows": [10, 30], "k": 5, "th": 0.05, "side": "short", "family": "D"},
+  {"id": "D20_30_K3_TH5_SH", "windows": [20, 30], "k": 3, "th": 0.05, "side": "short", "family": "D"},
+  {"id": "D20_30_K5_TH5_SH", "windows": [20, 30], "k": 5, "th": 0.05, "side": "short", "family": "D"}
+ ],
+ "shortlist_screen": {
+  "rank_by": "timing_alpha_total",
+  "max_candidates": 3,
+  "min_trades": 15,
+  "timing_alpha_total_gt": 0.0,
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "worst_day_net13_gte": -190.0,
+  "note": "EXPLORATORY screen only. Passing does NOT certify. -190 is the loose exploratory bound; the formal worst-day budget (-150 vs -190) stays USER-GATED before any seal. If zero cells pass, the shortlist is EMPTY and that is the honest answer."
+ },
+ "interpretation_rules": [
+  "Aug-2026 is SPENT for the 16 focus cells; this 35-cell exploratory sweep spends it further for these cells",
+  "multiple testing: 35 tries on one month means any Aug winner is a HYPOTHESIS, not a finding",
+  "shortlisted cells are frozen into a FUTURE pre-registered one-shot on UNSPENT data only",
+  "no re-run of these cells on Aug after seeing results (no argmax-then-retest loop)",
+  "forward/ recorder days and the sealed Sep-Nov tail are UNTOUCHED by this lane"
+ ]
+}
