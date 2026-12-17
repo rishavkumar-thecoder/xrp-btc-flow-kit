@@ -183,4 +183,65 @@ assert hi2 - lo2 == 31 * 86400000  # year rollover
 assert sum(len(BC.month_days(m)) for m in CFG["months"]) == 243
 ok("calendar_243_days")
 
+# T13 numeric spot side mapping (exact observed probe#2 layout), fail-closed
+hdr_num = ["id", "timestamp", "price", "volume", "side"]
+cols_num = BC.sniff_columns(hdr_num)
+def mknum(side, n=1):
+    return pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 3.0, side]] * n, columns=hdr_num)
+t, b, q, p, ns = BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
+assert bool(b[0]) is True and q[0] == 3.0 and p[0] == 2.0
+t, b, q, p, ns = BC.norm_chunk(mknum("1"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP)
+assert bool(b[0]) is False
+t, b, q, p, ns = BC.norm_chunk(mknum("1"), cols_num, "BTCUSDT", LO, HI, side_map={"0": "sell", "1": "buy"})
+assert bool(b[0]) is True
+raises(lambda: BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI), "side")          # no map -> fail
+raises(lambda: BC.norm_chunk(mknum("2"), cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP), "side")
+raises(lambda: BC.norm_chunk(mknum("0"), cols_num, "BTCUSDT", LO, HI, side_map={"0": "x", "1": "buy"}), "side_map")
+mixed = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 3.0, "0"], [2, (LO + 2000) / 1e3, 2.0, 3.0, "Buy"]], columns=hdr_num)
+raises(lambda: BC.norm_chunk(mixed, cols_num, "BTCUSDT", LO, HI, side_map=BC.PROVISIONAL_SPOT_MAP), "side")
+ok("numeric_side_mapping_fail_closed")
+
+# T14 cross-venue side identification on synthetic correlated flows (no network)
+rng = np.random.default_rng(11)
+mins = LO + np.arange(1440) * 60000
+y = np.clip(0.5 + 0.3 * np.sin(np.arange(1440) / 7.0) + rng.normal(0, 0.02, 1440), 0.01, 0.99)
+def mkpart(share, quote=1000.0):
+    return pd.DataFrame({"quote": np.full(1440, quote), "tbq": np.asarray(share) * quote,
+                         "vol": np.full(1440, 10.0), "tbv": np.asarray(share) * 10.0,
+                         "n": np.full(1440, 5)}, index=mins)
+perp = mkpart(y)
+spot_pos = mkpart(np.clip(y + rng.normal(0, 0.03, 1440), 0, 1))
+parts_pos = {("BTC", "spot"): spot_pos, ("BTC", "perpetual"): perp,
+             ("XRP", "spot"): mkpart(np.clip(y + rng.normal(0, 0.03, 1440), 0, 1)), ("XRP", "perpetual"): mkpart(y)}
+chosen, ev = BC.side_identify(parts_pos, CFG, DAY)
+assert chosen == BC.PROVISIONAL_SPOT_MAP and ev["BTC"]["minutes"] == 1440 and ev["BTC"]["pearson_r"] > 0.3
+spot_neg = mkpart(np.clip(1 - y + rng.normal(0, 0.03, 1440), 0, 1))
+parts_neg = {("BTC", "spot"): spot_neg, ("BTC", "perpetual"): perp,
+             ("XRP", "spot"): mkpart(np.clip(1 - y + rng.normal(0, 0.03, 1440), 0, 1)), ("XRP", "perpetual"): mkpart(y)}
+chosen2, ev2 = BC.side_identify(parts_neg, CFG, DAY)
+assert chosen2 == {"0": "sell", "1": "buy"} and ev2["BTC"]["pearson_r"] < -0.3
+parts_amb = {("BTC", "spot"): mkpart(rng.random(1440)), ("BTC", "perpetual"): perp,
+             ("XRP", "spot"): mkpart(rng.random(1440)), ("XRP", "perpetual"): mkpart(y)}
+raises(lambda: BC.side_identify(parts_amb, CFG, DAY), "ambiguous")
+parts_short = {("BTC", "spot"): spot_pos.iloc[:100], ("BTC", "perpetual"): perp.iloc[:100],
+               ("XRP", "spot"): spot_pos.iloc[:100], ("XRP", "perpetual"): perp.iloc[:100]}
+raises(lambda: BC.side_identify(parts_short, CFG, DAY), "common traded minutes")
+ok("side_identification_cross_venue")
+
+# T15 flip is the exact complement; perp untouched
+parts_f = {("BTC", "spot"): spot_pos.copy(), ("XRP", "spot"): spot_pos.copy(), ("BTC", "perpetual"): perp.copy()}
+orig_tbq = parts_f[("BTC", "spot")]["tbq"].copy(); orig_tbv = parts_f[("BTC", "spot")]["tbv"].copy()
+BC.flip_spot_parts(parts_f)
+assert np.allclose(parts_f[("BTC", "spot")]["tbq"] + orig_tbq, 1000.0)
+assert np.allclose(parts_f[("BTC", "spot")]["tbv"] + orig_tbv, 10.0)
+assert (parts_f[("BTC", "spot")]["tbq"] >= 0).all() and (parts_f[("BTC", "spot")]["tbv"] >= 0).all()
+assert (parts_f[("BTC", "perpetual")]["tbq"] == perp["tbq"]).all()
+ok("flip_complement_exact")
+
+# T16 sealed-map contract fail-closed
+BC.side_contract(BC.PROVISIONAL_SPOT_MAP, None)
+BC.side_contract(BC.PROVISIONAL_SPOT_MAP, BC.PROVISIONAL_SPOT_MAP)
+raises(lambda: BC.side_contract({"0": "sell", "1": "buy"}, BC.PROVISIONAL_SPOT_MAP), "MISMATCH")
+ok("side_contract_fail_closed")
+
 print("ALL %d TESTS PASS" % N[0])

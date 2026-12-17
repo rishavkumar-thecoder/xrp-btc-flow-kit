@@ -33,9 +33,10 @@ open, counted and reported. Perp `foreignNotional` cross-checked vs Σqty·price
 G1 engine sha256 == 1dc8ca7e… (frozen engine untouched) · G2 lane scope: 2026-01-01..2026-08-31
 only, sealed tail refused · G3 host allowlist {public.bybit.com, www.public.bybit.com,
 api.bybit.com} on every URL AND every redirect; order/user endpoints forbidden · G4 CSV
-schema/symbol/side/window validation · G5 exactly 1440 clean minutes/day/feed · G6 REST
+schema/symbol/side/window validation · G4b numeric spot side identification (fail-closed,
+see Amendment A1) · G5 exactly 1440 clean minutes/day/feed · G6 REST
 full-coverage cross-check · G7 parquet round-trip equality + sha256. Offline unit tests
-(12) run in-job before any network.
+(16) run in-job before any network.
 
 ## Spend accounting
 Jan–Aug BN4 strategy-spend is unchanged. BY4 is a NEW feed layer: **UNSPENT** on arrival.
@@ -61,3 +62,37 @@ the per-run report JSON (~10–100 KB each).
 - REST kline retention for Jan 2026 is assumed available; if the probe shows otherwise the
   lane STOPS and the cross-check design is revisited openly before any full-month dispatch.
 - Spot archive layout is header-sniffed fail-closed; unknown layouts stop the lane.
+
+## Amendment A1 — numeric SPOT side encoding (sealed BEFORE probe#3 dispatch)
+Probe#1 `50178552335` failed G4: spot header has NO symbol column
+(`id,timestamp,price,volume,side`) → fixed in `d18edcf` (symbol optional; G6 REST remains
+the symbol-integrity gate). Probe#2 `50178958377` failed G4: spot `side` values are the
+numeric strings `['0','1']`, not `Buy/Sell`. Both failures were fail-closed at the schema
+gate: **zero months dispatched, zero spend, no HF push, laptop market bytes = 0.**
+
+Public documentation gives no authoritative 0/1 mapping for the bulk spot CSV (vendor
+docs describe only the WebSocket `S` field = Buy/Sell strings). The mapping is therefore
+**identified empirically, fail-closed, by a pre-registered deterministic rule**. This is
+SCHEMA IDENTIFICATION, not a strategy test: no signal, PnL, screen or challenger is
+computed; `zero_strategy_tests` stays true; no hypothesis budget is spent.
+
+Rule (gate G4b, runs after G4 parsing, before any day-frame/parquet):
+1. Parse spot numerics under the provisional hypothesis `{0:buy, 1:sell}`.
+2. On the FIRST day of each run, over minutes where BOTH spot and perp traded: Pearson r
+   between spot taker-buy-quote share and perp taker-buy-quote share. Perp archives carry
+   unambiguous `Buy/Sell` strings and are the reference. (Flipping the spot map sends
+   share x → 1−x, so r → −r exactly: the sign is decisive.)
+3. Require n ≥ 600 common traded minutes AND |r| ≥ 0.30 for BOTH BTC and XRP, agreeing.
+   r ≥ +0.30 → `{0:buy,1:sell}`; r ≤ −0.30 → `{0:sell,1:buy}`; otherwise the lane STOPS.
+4. If the chosen map differs from provisional, flip spot taker columns by exact complement:
+   `tbq' = quote − tbq`, `tbv' = vol − tbv` (clipped at 0 for float dust).
+5. Optional sealed `spot_side_map` in cfg is asserted against the identified map
+   (mismatch → STOP). Evidence (n, r, chosen, flipped) is recorded in EVERY report
+   (`gates.G4b_side_map` + `side_map` block). All 8 monthly reports must agree on the same
+   map — checked at reconciliation before the lane is declared complete.
+
+Offline tests now 16: T13 numeric mapping fail-closed (unknown codes, mixed domains, bad
+map values), T14 cross-venue identification (positive / anti-correlated / ambiguous /
+insufficient minutes), T15 flip complement identity (perp untouched), T16 sealed-map
+contract. One-shot discipline, spend accounting, lineage tier, HF prefix isolation and
+the probe→8-months execution order are ALL unchanged.

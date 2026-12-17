@@ -28,6 +28,10 @@
  "zero_strategy_tests": true,
  "rest_tolerances": {"price_rel": 1e-09, "volume_rel": 1e-06, "turnover_rel": 1e-06},
  "notional_rel_tol": 1e-06,
+ "spot_side_map": null,
+ "side_corr_threshold": 0.30,
+ "side_min_minutes": 600,
+ "side_map_note": "Spot bulk CSV side observed numeric '0'/'1' (probe#2 run 50178958377). null = identify per run via the pre-registered cross-venue taker-flow correlation rule (fail-closed, zero strategy spend); a non-null sealed map is asserted against the identified map.",
  "chunk_rows": 2000000,
  "rest_sleep_s": 0.15,
  "download_retries": 3

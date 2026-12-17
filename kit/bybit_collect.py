@@ -9,8 +9,8 @@ so every source zip is sha256-locked at download and every reconstructed day-fee
 cross-checked against Bybit's independent v5 REST klines on ALL 1440 minutes (fail-closed).
 
 Gates: G1 engine sha | G2 lane scope (Jan-Aug 2026 teacher only) | G3 host allowlist
-       G4 CSV schema/symbol/side/window | G5 exact 1440-minute grid | G6 REST full-coverage
-       G7 parquet round-trip + sha256.
+       G4 CSV schema/symbol/side/window | G4b numeric spot side identification (fail-closed)
+       G5 exact 1440-minute grid | G6 REST full-coverage | G7 parquet round-trip + sha256.
 
   python bybit_collect.py --root data_bybit --month 2026-01
   python bybit_collect.py --root data_bybit --probe 2026-01-01
@@ -91,6 +91,11 @@ def download(url, dest, cfg):
 TIME_COLS = ["timestamp", "time", "ts", "t", "transacttime"]
 QTY_COLS = ["size", "qty", "volume", "quantity", "v"]
 
+# Observed (probe#2 run 50178958377): Bybit SPOT bulk CSV side is numeric strings '0'/'1'.
+# Provisional parsing hypothesis only; side_identify() confirms or flips it fail-closed
+# BEFORE any parquet is written. Perp archives carry unambiguous Buy/Sell strings.
+PROVISIONAL_SPOT_MAP = {"0": "buy", "1": "sell"}
+
 
 def sniff_columns(header):
     """Fail-closed header mapping for Bybit trading/spot trade CSV layouts."""
@@ -122,14 +127,21 @@ def to_ms(vals):
     return (t * 1e3).astype("int64")       # s (possibly fractional)
 
 
-def norm_chunk(df, cols, symbol, lo_ms, hi_ms):
+def norm_chunk(df, cols, symbol, lo_ms, hi_ms, side_map=None):
     t_ms = to_ms(df.iloc[:, cols["time"]].to_numpy())
     if cols["symbol"] is not None:
         sym = df.iloc[:, cols["symbol"]].astype(str).str.strip()
         if not (sym == symbol).all():
             raise RuntimeError("SCHEMA: foreign symbol rows (want %s, saw %s)" % (symbol, sorted(sym.unique())[:5]))
     side = df.iloc[:, cols["side"]].astype(str).str.strip().str.lower()
-    if not side.isin(["buy", "sell"]).all():
+    if side.isin(["buy", "sell"]).all():
+        is_buy = (side == "buy").to_numpy()
+    elif side_map is not None and side.isin(list(side_map)).all():
+        mapped = side.map(side_map)
+        if not mapped.isin(["buy", "sell"]).all():
+            raise RuntimeError("SCHEMA: side_map values must be buy/sell, got %r" % (side_map,))
+        is_buy = (mapped == "buy").to_numpy()
+    else:
         raise RuntimeError("SCHEMA: bad side values %s" % sorted(side.unique())[:5])
     qty = df.iloc[:, cols["qty"]].astype("float64").to_numpy()
     px = df.iloc[:, cols["price"]].astype("float64").to_numpy()
@@ -140,7 +152,7 @@ def norm_chunk(df, cols, symbol, lo_ms, hi_ms):
     notional_sum = None
     if cols["notional"] is not None:
         notional_sum = float(df.iloc[:, cols["notional"]].astype("float64").sum())
-    return t_ms, (side == "buy").to_numpy(), qty, px, notional_sum
+    return t_ms, is_buy, qty, px, notional_sum
 
 
 def agg_part(t_ms, is_buy, qty, px, row_base):
@@ -184,7 +196,7 @@ def merge_parts(a, b):
     return out
 
 
-def stream_zip(path, symbol, lo_ms, hi_ms, cfg, stats):
+def stream_zip(path, symbol, lo_ms, hi_ms, cfg, stats, side_map=None):
     """One pass over a gz trade CSV -> merged per-minute partials. Fail-closed schema/window."""
     import gzip
     part, rows, cols, notl, qsum = None, 0, None, 0.0, 0.0
@@ -194,7 +206,8 @@ def stream_zip(path, symbol, lo_ms, hi_ms, cfg, stats):
             if cols is None:
                 cols = sniff_columns(list(ch.columns))
                 stats["header"] = cols["header"]
-            t_ms, is_buy, qty, px, ns = norm_chunk(ch, cols, symbol, lo_ms, hi_ms)
+                stats["side_values"] = sorted(ch.iloc[:, cols["side"]].astype(str).str.strip().str.lower().unique())[:8]
+            t_ms, is_buy, qty, px, ns = norm_chunk(ch, cols, symbol, lo_ms, hi_ms, side_map=side_map)
             part = merge_parts(part, agg_part(t_ms, is_buy, qty, px, rows))
             rows += len(ch)
             if ns is not None:
@@ -279,6 +292,66 @@ def rest_compare(cfg, ours, rest_rows, tag):
     return dict(minutes=len(rest_traded), max_price_rel=mp, max_volume_rel=mv, max_turnover_rel=mt)
 
 
+def _buy_share(part, lo, hi):
+    p = part[(part.index >= lo) & (part.index < hi)]
+    p = p[p["quote"] > 0]
+    return (p["tbq"] / p["quote"]).rename("share")
+
+
+def side_identify(parts, cfg, day):
+    """Pre-registered empirical identification of the numeric SPOT side encoding.
+
+    Perp archives carry unambiguous Buy/Sell strings. Spot/perp taker-buy quote shares
+    on the same asset are strongly positively correlated minute-to-minute; the inverted
+    mapping negates the correlation exactly (share -> 1-share). Deterministic rule:
+    r >= +thr -> provisional {0:buy,1:sell}; r <= -thr -> flipped {0:sell,1:buy};
+    otherwise FAIL. Both BTC and XRP must agree with n >= side_min_minutes. No strategy,
+    no PnL, no signal is computed here — schema identification only (zero spend).
+    """
+    lo, hi = day_bounds_ms(day)
+    thr = float(cfg["side_corr_threshold"]); nmin = int(cfg["side_min_minutes"])
+    ev, votes = {}, []
+    for asset in ("BTC", "XRP"):
+        sp = parts.get((asset, "spot")); pp = parts.get((asset, "perpetual"))
+        if sp is None or pp is None:
+            raise RuntimeError("SIDE IDENT: missing parts for %s" % asset)
+        j = pd.concat([_buy_share(sp, lo, hi).rename("spot"),
+                       _buy_share(pp, lo, hi).rename("perp")], axis=1, join="inner").dropna()
+        n = len(j)
+        if n < nmin:
+            raise RuntimeError("SIDE IDENT %s: only %d common traded minutes (<%d)" % (asset, n, nmin))
+        r = float(np.corrcoef(j["spot"].to_numpy(), j["perp"].to_numpy())[0, 1])
+        if not np.isfinite(r):
+            raise RuntimeError("SIDE IDENT %s: non-finite correlation" % asset)
+        if r >= thr:
+            vote = dict(PROVISIONAL_SPOT_MAP)
+        elif r <= -thr:
+            vote = {"0": "sell", "1": "buy"}
+        else:
+            raise RuntimeError("SIDE IDENT %s: ambiguous r=%.4f (|r|<%.2f) — lane STOPS" % (asset, r, thr))
+        ev[asset] = dict(minutes=n, pearson_r=round(r, 6), vote=vote)
+        votes.append(vote)
+    if votes[0] != votes[1]:
+        raise RuntimeError("SIDE IDENT: BTC/XRP disagree %r — lane STOPS" % votes)
+    return votes[0], ev
+
+
+def flip_spot_parts(parts):
+    """Exact complement flip of taker-buy columns for spot feeds (tbq'=quote-tbq)."""
+    for key in list(parts):
+        if key[1] != "spot" or parts[key] is None:
+            continue
+        p = parts[key]
+        p["tbq"] = np.maximum(p["quote"] - p["tbq"], 0.0)
+        p["tbv"] = np.maximum(p["vol"] - p["tbv"], 0.0)
+
+
+def side_contract(chosen, sealed):
+    """If a map was sealed in cfg, the identified map must equal it (fail-closed)."""
+    if sealed is not None and chosen != sealed:
+        raise RuntimeError("SIDE MAP MISMATCH: sealed %r vs identified %r — lane STOPS" % (sealed, chosen))
+
+
 def run(root, month=None, probe=None, cfg=None):
     cfg = cfg or load_cfg()
     os.makedirs(root, exist_ok=True)
@@ -301,7 +374,7 @@ def run(root, month=None, probe=None, cfg=None):
             url = cfg["spot_url"].format(symbol=f["symbol"], month=ym)
             dest = os.path.join(raw, os.path.basename(url))
             st = download(url, dest, cfg); st["feed"] = "%s_%s" % key
-            stats = {}; part = stream_zip(dest, f["symbol"], lo_m, hi_m, cfg, stats)
+            stats = {}; part = stream_zip(dest, f["symbol"], lo_m, hi_m, cfg, stats, side_map=PROVISIONAL_SPOT_MAP)
             st.update(stats); rep["sources"].append(st)
             if probe:
                 dlo, dhi = day_bounds_ms(probe)
@@ -320,6 +393,16 @@ def run(root, month=None, probe=None, cfg=None):
                 os.remove(dest)
         print("SOURCE OK %s_%s" % key, flush=True)
     rep["gates"]["G4_schema"] = "PASS"
+    # G4b: numeric spot side identification — pre-registered rule, fail-closed, zero strategy spend.
+    chosen, ev = side_identify(parts, cfg, days[0])
+    flipped = chosen != PROVISIONAL_SPOT_MAP
+    if flipped:
+        flip_spot_parts(parts)
+    side_contract(chosen, cfg.get("spot_side_map"))
+    rep["side_map"] = dict(day=days[0], provisional=PROVISIONAL_SPOT_MAP, chosen=chosen,
+                           flipped=flipped, sealed_cfg=cfg.get("spot_side_map"), evidence=ev)
+    rep["gates"]["G4b_side_map"] = "PASS (cross-venue taker-flow identification on %s, flipped=%s)" % (days[0], flipped)
+    print("SIDE MAP %s flipped=%s evidence=%s" % (chosen, flipped, ev), flush=True)
     kls, daystats = {}, {}
     for key in cfg["series"]:
         key = tuple(key); frames = []
