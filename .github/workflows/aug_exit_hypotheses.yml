@@ -1,0 +1,71 @@
+# R4: additive, descriptive OHLC proxy for fee/trailing exit hypotheses.
+# August 2026 teacher only; no cron; forward/sealed-tail unreachable.
+name: aug-exit-hypotheses
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  aug-exit-hypotheses:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Lane guard
+        run: |
+          echo "R4 descriptive exit-hypothesis OHLC proxy."
+          echo "SPENT August 2026 teacher corpus only; 1m OHLC, not aggTrades."
+          echo "20 Dec-selected cells x 11 predeclared variants = 220 comparisons."
+          echo "No orders, no account data, no live/paper routing."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: Frozen engine and offline unit gates
+        run: |
+          mkdir -p data data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+          python -m unittest discover -s kit -p "test_aug_exit_hypotheses.py" -v
+
+      - name: Pull August teacher corpus from private HF dataset
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: python kit/hf_store.py pull --prefix parquet --dest data_hf
+
+      - name: Rebuild validated 1m day folders from Parquet
+        run: |
+          python - <<'PY'
+          import sys, glob, json
+          sys.path.insert(0, "kit")
+          import parquet_io as PQ
+          manifest = {}
+          for path in sorted(glob.glob("data_hf/parquet/*.parquet")):
+              days, skipped = PQ.unpack(path, "data", allow_out_of_range=False)
+              manifest.update(days)
+              print(path, "->", len(days), "days; skipped", skipped or "none")
+          json.dump(manifest, open("data/manifest_from_hf.json", "w"), indent=1, sort_keys=True)
+          print("TOTAL TEACHER DAYS", len(manifest))
+          PY
+
+      - name: Run R4 (Aug-only, baseline anchors fail-closed)
+        run: |
+          python kit/aug_exit_hypotheses.py \
+            --engine engine/analyze_locked.py \
+            --manifest data/manifest_from_hf.json \
+            --grid kit/aug_exit_hypotheses.json \
+            --out data/results/aug_exit_hypotheses_results.json \
+            --summary summary/aug_exit_hypotheses_summary.json
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aug_exit_hypotheses_summary
+          path: summary/aug_exit_hypotheses_summary.json
+          retention-days: 90

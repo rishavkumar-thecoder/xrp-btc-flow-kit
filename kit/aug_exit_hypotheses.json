@@ -1,0 +1,679 @@
+{
+ "anchor_fields": [
+  "trades",
+  "gross_total",
+  "net13_total",
+  "net50_total",
+  "timing_alpha_total",
+  "worst_day_net13",
+  "worst_day_net50",
+  "stops_total",
+  "days_net13_positive",
+  "days_net50_positive",
+  "ex_best_day_net13",
+  "ex_best_trade_net13",
+  "cumulative_net13_max_drawdown_bps",
+  "win_rate_net13"
+ ],
+ "baseline_anchors": {
+  "D10_20_K2_TH5": {
+   "cumulative_net13_max_drawdown_bps": 880.58,
+   "days_net13_positive": 11,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -1522.36,
+   "ex_best_trade_net13": -1425.98,
+   "gross_total": -42.79,
+   "net13_total": -453.6,
+   "net50_total": -1622.79,
+   "stops_total": 34,
+   "timing_alpha_total": -560.17,
+   "trades": 158,
+   "win_rate_net13": 0.3544,
+   "worst_day_net13": -401.12,
+   "worst_day_net50": -504.72
+  },
+  "D10_20_K2_TH7": {
+   "cumulative_net13_max_drawdown_bps": 721.05,
+   "days_net13_positive": 10,
+   "days_net50_positive": 9,
+   "ex_best_day_net13": -1096.44,
+   "ex_best_trade_net13": -1096.44,
+   "gross_total": -518.25,
+   "net13_total": -721.05,
+   "net50_total": -1298.26,
+   "stops_total": 24,
+   "timing_alpha_total": -321.94,
+   "trades": 78,
+   "win_rate_net13": 0.4103,
+   "worst_day_net13": -364.75,
+   "worst_day_net50": -431.35
+  },
+  "D10_20_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 697.68,
+   "days_net13_positive": 8,
+   "days_net50_positive": 5,
+   "ex_best_day_net13": -1171.71,
+   "ex_best_trade_net13": -1192.82,
+   "gross_total": 120.16,
+   "net13_total": -220.44,
+   "net50_total": -1189.84,
+   "stops_total": 33,
+   "timing_alpha_total": -163.2,
+   "trades": 131,
+   "win_rate_net13": 0.374,
+   "worst_day_net13": -222.13,
+   "worst_day_net50": -267.13
+  },
+  "D10_30_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 840.0,
+   "days_net13_positive": 8,
+   "days_net50_positive": 6,
+   "ex_best_day_net13": -453.19,
+   "ex_best_trade_net13": -533.98,
+   "gross_total": 586.6,
+   "net13_total": 438.4,
+   "net50_total": 16.6,
+   "stops_total": 18,
+   "timing_alpha_total": -211.35,
+   "trades": 57,
+   "win_rate_net13": 0.3333,
+   "worst_day_net13": -177.52,
+   "worst_day_net50": -206.26
+  },
+  "D15_20_K3_TH5": {
+   "cumulative_net13_max_drawdown_bps": 1135.15,
+   "days_net13_positive": 11,
+   "days_net50_positive": 5,
+   "ex_best_day_net13": -1809.8,
+   "ex_best_trade_net13": -1748.38,
+   "gross_total": -500.47,
+   "net13_total": -1007.47,
+   "net50_total": -2450.46,
+   "stops_total": 52,
+   "timing_alpha_total": -170.67,
+   "trades": 195,
+   "win_rate_net13": 0.3538,
+   "worst_day_net13": -341.22,
+   "worst_day_net50": -444.82
+  },
+  "D15_30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 491.39,
+   "days_net13_positive": 8,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -412.62,
+   "ex_best_trade_net13": -412.62,
+   "gross_total": -88.25,
+   "net13_total": -187.05,
+   "net50_total": -468.25,
+   "stops_total": 11,
+   "timing_alpha_total": -68.04,
+   "trades": 38,
+   "win_rate_net13": 0.3684,
+   "worst_day_net13": -125.2,
+   "worst_day_net50": -140.0
+  },
+  "D20_30_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 595.4,
+   "days_net13_positive": 9,
+   "days_net50_positive": 7,
+   "ex_best_day_net13": -380.45,
+   "ex_best_trade_net13": -337.01,
+   "gross_total": 760.17,
+   "net13_total": 635.37,
+   "net50_total": 280.17,
+   "stops_total": 18,
+   "timing_alpha_total": -224.04,
+   "trades": 48,
+   "win_rate_net13": 0.3542,
+   "worst_day_net13": -142.93,
+   "worst_day_net50": -165.13
+  },
+  "D20_30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 646.04,
+   "days_net13_positive": 6,
+   "days_net50_positive": 6,
+   "ex_best_day_net13": -484.21,
+   "ex_best_trade_net13": -484.21,
+   "gross_total": 655.53,
+   "net13_total": 574.93,
+   "net50_total": 345.53,
+   "stops_total": 16,
+   "timing_alpha_total": -21.02,
+   "trades": 31,
+   "win_rate_net13": 0.2581,
+   "worst_day_net13": -187.8,
+   "worst_day_net50": -210.0
+  },
+  "D5_30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 769.11,
+   "days_net13_positive": 10,
+   "days_net50_positive": 10,
+   "ex_best_day_net13": -183.65,
+   "ex_best_trade_net13": -183.65,
+   "gross_total": 997.69,
+   "net13_total": 875.49,
+   "net50_total": 527.68,
+   "stops_total": 19,
+   "timing_alpha_total": -180.43,
+   "trades": 47,
+   "win_rate_net13": 0.3191,
+   "worst_day_net13": -187.8,
+   "worst_day_net50": -210.0
+  },
+  "S30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 761.2,
+   "days_net13_positive": 11,
+   "days_net50_positive": 10,
+   "ex_best_day_net13": 65.98,
+   "ex_best_trade_net13": 65.98,
+   "gross_total": 1922.11,
+   "net13_total": 1654.31,
+   "net50_total": 892.11,
+   "stops_total": 29,
+   "timing_alpha_total": -199.41,
+   "trades": 103,
+   "win_rate_net13": 0.301,
+   "worst_day_net13": -313.0,
+   "worst_day_net50": -350.0
+  },
+  "T10_15_20_K3_TH5": {
+   "cumulative_net13_max_drawdown_bps": 784.18,
+   "days_net13_positive": 14,
+   "days_net50_positive": 10,
+   "ex_best_day_net13": -707.82,
+   "ex_best_trade_net13": -638.9,
+   "gross_total": 419.21,
+   "net13_total": 102.01,
+   "net50_total": -800.8,
+   "stops_total": 36,
+   "timing_alpha_total": -342.38,
+   "trades": 122,
+   "win_rate_net13": 0.418,
+   "worst_day_net13": -314.83,
+   "worst_day_net50": -388.84
+  },
+  "T10_20_30_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 605.01,
+   "days_net13_positive": 10,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -171.01,
+   "ex_best_trade_net13": -127.57,
+   "gross_total": 933.21,
+   "net13_total": 844.81,
+   "net50_total": 593.21,
+   "stops_total": 13,
+   "timing_alpha_total": -168.17,
+   "trades": 34,
+   "win_rate_net13": 0.3824,
+   "worst_day_net13": -125.2,
+   "worst_day_net50": -140.0
+  },
+  "T15_20_30_K3_TH3": {
+   "cumulative_net13_max_drawdown_bps": 1303.16,
+   "days_net13_positive": 9,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -1660.41,
+   "ex_best_trade_net13": -1756.26,
+   "gross_total": -583.75,
+   "net13_total": -1015.35,
+   "net50_total": -2243.76,
+   "stops_total": 46,
+   "timing_alpha_total": -339.0,
+   "trades": 166,
+   "win_rate_net13": 0.3434,
+   "worst_day_net13": -300.11,
+   "worst_day_net50": -344.51
+  },
+  "T5_10_20_K2_TH5": {
+   "cumulative_net13_max_drawdown_bps": 909.74,
+   "days_net13_positive": 11,
+   "days_net50_positive": 5,
+   "ex_best_day_net13": -1172.26,
+   "ex_best_trade_net13": -1115.9,
+   "gross_total": -644.54,
+   "net13_total": -909.74,
+   "net50_total": -1664.54,
+   "stops_total": 25,
+   "timing_alpha_total": -297.74,
+   "trades": 102,
+   "win_rate_net13": 0.3627,
+   "worst_day_net13": -216.69,
+   "worst_day_net50": -275.89
+  },
+  "T5_10_20_K2_TH7": {
+   "cumulative_net13_max_drawdown_bps": 503.71,
+   "days_net13_positive": 8,
+   "days_net50_positive": 7,
+   "ex_best_day_net13": -768.76,
+   "ex_best_trade_net13": -768.76,
+   "gross_total": -245.17,
+   "net13_total": -393.37,
+   "net50_total": -815.16,
+   "stops_total": 17,
+   "timing_alpha_total": -210.87,
+   "trades": 57,
+   "win_rate_net13": 0.4035,
+   "worst_day_net13": -138.69,
+   "worst_day_net50": -160.89
+  },
+  "T5_10_20_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 1208.18,
+   "days_net13_positive": 11,
+   "days_net50_positive": 6,
+   "ex_best_day_net13": -1430.11,
+   "ex_best_trade_net13": -1430.1,
+   "gross_total": -837.43,
+   "net13_total": -1053.23,
+   "net50_total": -1667.43,
+   "stops_total": 27,
+   "timing_alpha_total": -155.82,
+   "trades": 83,
+   "win_rate_net13": 0.3494,
+   "worst_day_net13": -222.13,
+   "worst_day_net50": -259.13
+  },
+  "T5_10_30_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 667.81,
+   "days_net13_positive": 10,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -235.76,
+   "ex_best_trade_net13": -192.32,
+   "gross_total": 897.07,
+   "net13_total": 780.06,
+   "net50_total": 447.07,
+   "stops_total": 16,
+   "timing_alpha_total": -163.51,
+   "trades": 45,
+   "win_rate_net13": 0.3778,
+   "worst_day_net13": -161.02,
+   "worst_day_net50": -183.22
+  },
+  "T5_15_30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 421.34,
+   "days_net13_positive": 8,
+   "days_net50_positive": 8,
+   "ex_best_day_net13": -212.58,
+   "ex_best_trade_net13": -212.58,
+   "gross_total": 921.96,
+   "net13_total": 846.56,
+   "net50_total": 631.96,
+   "stops_total": 12,
+   "timing_alpha_total": 16.93,
+   "trades": 29,
+   "win_rate_net13": 0.3793,
+   "worst_day_net13": -125.2,
+   "worst_day_net50": -140.0
+  },
+  "T5_20_30_K3_TH7": {
+   "cumulative_net13_max_drawdown_bps": 766.1,
+   "days_net13_positive": 7,
+   "days_net50_positive": 5,
+   "ex_best_day_net13": -412.62,
+   "ex_best_trade_net13": -369.18,
+   "gross_total": 702.0,
+   "net13_total": 603.2,
+   "net50_total": 322.0,
+   "stops_total": 17,
+   "timing_alpha_total": -211.13,
+   "trades": 38,
+   "win_rate_net13": 0.3421,
+   "worst_day_net13": -125.2,
+   "worst_day_net50": -140.0
+  },
+  "T5_20_30_K5_TH10": {
+   "cumulative_net13_max_drawdown_bps": 365.92,
+   "days_net13_positive": 6,
+   "days_net50_positive": 6,
+   "ex_best_day_net13": -153.31,
+   "ex_best_trade_net13": -153.31,
+   "gross_total": 963.03,
+   "net13_total": 905.83,
+   "net50_total": 743.03,
+   "stops_total": 11,
+   "timing_alpha_total": -17.01,
+   "trades": 22,
+   "win_rate_net13": 0.3182,
+   "worst_day_net13": -125.2,
+   "worst_day_net50": -140.0
+  }
+ },
+ "cells": [
+  {
+   "id": "D10_20_K3_TH7",
+   "k": 3,
+   "rank": 1,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    20
+   ]
+  },
+  {
+   "id": "T5_10_20_K3_TH7",
+   "k": 3,
+   "rank": 2,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    5,
+    10,
+    20
+   ]
+  },
+  {
+   "id": "T10_20_30_K3_TH7",
+   "k": 3,
+   "rank": 3,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    20,
+    30
+   ]
+  },
+  {
+   "id": "T10_15_20_K3_TH5",
+   "k": 3,
+   "rank": 4,
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "id": "T15_20_30_K3_TH3",
+   "k": 3,
+   "rank": 5,
+   "side": "both",
+   "th": 0.03,
+   "windows": [
+    15,
+    20,
+    30
+   ]
+  },
+  {
+   "id": "D10_20_K2_TH5",
+   "k": 2,
+   "rank": 6,
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    10,
+    20
+   ]
+  },
+  {
+   "id": "T5_10_20_K2_TH7",
+   "k": 2,
+   "rank": 7,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    5,
+    10,
+    20
+   ]
+  },
+  {
+   "id": "T5_15_30_K5_TH10",
+   "k": 5,
+   "rank": 8,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    5,
+    15,
+    30
+   ]
+  },
+  {
+   "id": "D20_30_K5_TH10",
+   "k": 5,
+   "rank": 9,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    20,
+    30
+   ]
+  },
+  {
+   "id": "D10_20_K2_TH7",
+   "k": 2,
+   "rank": 10,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    20
+   ]
+  },
+  {
+   "id": "D10_30_K3_TH7",
+   "k": 3,
+   "rank": 11,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    30
+   ]
+  },
+  {
+   "id": "T5_20_30_K5_TH10",
+   "k": 5,
+   "rank": 12,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    5,
+    20,
+    30
+   ]
+  },
+  {
+   "id": "D15_30_K5_TH10",
+   "k": 5,
+   "rank": 13,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    15,
+    30
+   ]
+  },
+  {
+   "id": "D15_20_K3_TH5",
+   "k": 3,
+   "rank": 14,
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    15,
+    20
+   ]
+  },
+  {
+   "id": "T5_10_20_K2_TH5",
+   "k": 2,
+   "rank": 15,
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    5,
+    10,
+    20
+   ]
+  },
+  {
+   "id": "D5_30_K5_TH10",
+   "k": 5,
+   "rank": 16,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    5,
+    30
+   ]
+  },
+  {
+   "id": "T5_10_30_K3_TH7",
+   "k": 3,
+   "rank": 17,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    5,
+    10,
+    30
+   ]
+  },
+  {
+   "id": "D20_30_K3_TH7",
+   "k": 3,
+   "rank": 18,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    20,
+    30
+   ]
+  },
+  {
+   "id": "T5_20_30_K3_TH7",
+   "k": 3,
+   "rank": 19,
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    5,
+    20,
+    30
+   ]
+  },
+  {
+   "id": "S30_K5_TH10",
+   "k": 5,
+   "rank": 20,
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    30
+   ]
+  }
+ ],
+ "created_utc": "2026-12-18",
+ "engine_sha256": "1dc8ca7eb15ddc0afb8458d0e028abaa69eef094cfb0e51f17727a308a0beea6",
+ "fees_bps_roundtrip": {
+  "net13": 2.6,
+  "net50": 10.0,
+  "zero_fee": 0.0
+ },
+ "grid_id": "AUG_EXIT_OHLC_PROXY_R1",
+ "max_total_variants": 250,
+ "methodology": {
+  "atr": "20-minute true range uses completed bars only; at minute m the ATR input excludes minute m until its close.",
+  "entry_and_max_exit": "Frozen engine entries and original opposite-signal/day-end exits; only exit management changes.",
+  "fees": "Gross is the zero-commission scenario; Net13 and Net50 are reference fee sensitivities only. No spread, slippage, funding, queue or market impact.",
+  "limits": "August teacher has 1m klines, not aggTrades. Results are not comparable to the December tick-tape replay and are descriptive only.",
+  "ohlc_order": "At each minute, check the stop already active before updating MFE/peak. A newly tightened stop is active from the next minute only. No assumed high-before-low or low-before-high intrabar path.",
+  "position_policy": "Fixed-entry paired replay. Early exits do not create replacement entries. No overlapping replacements.",
+  "stall_exit": "At the start of a minute, after two completed closes and the configured stale interval, exit at that minute open; if the open is through the active stop, use the adverse open.",
+  "stop_fill": "If the minute opens through the active stop, fill at the open; otherwise fill at the stop price when the minute range crosses it."
+ },
+ "purpose": "Run the nine previously defined fee/trailing exit hypotheses on August 2026 1m OHLC for the exact December-selected top-20 flow-ratio cells. This is an OHLC proxy, not a tick-tape replay.",
+ "source_r3_grid_sha256": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c",
+ "source_r3_run": "50126529882",
+ "source_top20": "User-provided Dec01-12 500-cell zero-commission gross leaderboard, ranks 1-20.",
+ "stall_bug_note": "Prior replay_fee_trailing.py uses stale_minutes >= 8 instead of stale_minutes >= variant['stale']; the prior 15m/20m named results actually used an 8m stale gate. ASRUN8 controls reproduce that behavior; CORRECTED variants use intended 15m/20m gates.",
+ "status": "PREDECLARED_DESCRIPTIVE_PROXY_NOT_EVIDENCE",
+ "variants": [
+  {
+   "family": "fee_step",
+   "id": "USER_STEP_LAG_2P6",
+   "step": 2.6
+  },
+  {
+   "family": "fee_step",
+   "id": "USER_STEP_LAG_10",
+   "step": 10.0
+  },
+  {
+   "activation": 40.0,
+   "family": "s_curve",
+   "giveback": 0.45,
+   "id": "SCURVE_FLOOR",
+   "min_lock": 10.0,
+   "min_pullback": 25.0
+  },
+  {
+   "activation": 60.0,
+   "family": "s_curve",
+   "giveback": 0.65,
+   "id": "SCURVE_SOFT_A60",
+   "min_lock": 10.0,
+   "min_pullback": 60.0
+  },
+  {
+   "activation": 30.0,
+   "family": "atr_chandelier",
+   "id": "ATR20_CHANDELIER",
+   "max_distance": 90.0,
+   "min_distance": 20.0,
+   "multiplier": 1.75
+  },
+  {
+   "activation": 40.0,
+   "family": "atr_chandelier",
+   "id": "ATR20_WIDE_2P5",
+   "max_distance": 120.0,
+   "min_distance": 40.0,
+   "multiplier": 2.5
+  },
+  {
+   "activation": 30.0,
+   "family": "stall_retrace",
+   "giveback": 0.4,
+   "id": "STALL_RETRACE_8M",
+   "stale": 8
+  },
+  {
+   "activation": 30.0,
+   "family": "stall_retrace",
+   "giveback": 0.6,
+   "id": "STALL_RETRACE_15M_60_ASRUN8",
+   "note": "Reproduces prior December code's hard-coded >=8 stale gate.",
+   "stale": 8
+  },
+  {
+   "activation": 40.0,
+   "family": "stall_retrace",
+   "giveback": 0.7,
+   "id": "STALL_RETRACE_20M_70_ASRUN8",
+   "note": "Reproduces prior December code's hard-coded >=8 stale gate.",
+   "stale": 8
+  },
+  {
+   "activation": 30.0,
+   "family": "stall_retrace",
+   "giveback": 0.6,
+   "id": "STALL_RETRACE_15M_60_CORRECTED",
+   "note": "Correct intended 15-minute stale gate.",
+   "stale": 15
+  },
+  {
+   "activation": 40.0,
+   "family": "stall_retrace",
+   "giveback": 0.7,
+   "id": "STALL_RETRACE_20M_70_CORRECTED",
+   "note": "Correct intended 20-minute stale gate.",
+   "stale": 20
+  }
+ ]
+}
