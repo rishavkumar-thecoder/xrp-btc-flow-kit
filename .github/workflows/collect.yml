@@ -64,9 +64,13 @@ jobs:
           import os, sys
           sys.path.insert(0, 'kit')
           import hf_store
+          # Month-suffixed meta names: a new window (e.g. 2026-07) must NEVER
+          # overwrite the Aug-2026 manifest/report already stored under meta/.
+          tag = "${{ github.event.inputs.month_from }}_${{ github.event.inputs.month_to }}"
           for f in ('data/collect_report.json', 'data/manifest_teacher.json'):
               if os.path.exists(f):
-                  print(hf_store.push_file(f, path_in_repo='meta/' + os.path.basename(f)))
+                  base = os.path.basename(f)[:-5]
+                  print(hf_store.push_file(f, path_in_repo='meta/%s_%s.json' % (base, tag)))
           PY
 
       - name: Small artifacts only (never market data)
