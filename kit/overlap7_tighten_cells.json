@@ -1,0 +1,37 @@
+{
+ "grid_id": "OVERLAP7_AUG_TIGHTEN",
+ "predeclared": "2026-12-18 - the git commit timestamp of this file is the authoritative pre-declaration time (BEFORE any run)",
+ "purpose": "EXPLORATORY exit-management test on SPENT Aug-2026 teacher days ONLY. Tests W10_K1 stop tightening (NONE, 10b, 15b, 20b) on the 7 strategies that had both net13 > 0 and timing_alpha > 0 in both Aug-2026 and Dec 01-12.",
+ "provenance": {
+  "dec_source": "studies/slow_rate_audit_20261217/compare_7overlap_tighten_dec.py (12 days Dec01-12, BN4 feeds)",
+  "selection_bias": "7 strategies were selected because they had positive net13 and timing_alpha in both spent Aug-2026 and spent Dec01-12. Purely descriptive comparison, NOT evidence.",
+  "port_rule": "sim_tighten(buf=None) must equal frozen engine A.sim(side=both) trade-for-trade on every day (hard equivalence gate, fail-closed)."
+ },
+ "tighten_spec": {
+  "warning_cell": {"windows": [10], "k": 1, "th": 0.05, "note": "W10_K1 5pp = frozen baseline signal; RAW masks (not fresh-ed)"},
+  "buffers_bps": [null, 10, 15, 20],
+  "semantics": "after stop/signal checks at bar j, if warning fires AGAINST position: cand = C[j]*(1-buf/1e4) long / C[j]*(1+buf/1e4) short; ratchet stop only in favorable direction; effective from bar j+1; reason rm_stop iff stop moved from initial 60bps hard level",
+  "side": "both only"
+ },
+ "cells": [
+  {"id": "T10_20_30_K5_TH10", "windows": [10, 20, 30], "k": 5, "th": 0.10, "side": "both", "family": "overlap7_tighten"},
+  {"id": "D10_30_K5_TH10",    "windows": [10, 30],     "k": 5, "th": 0.10, "side": "both", "family": "overlap7_tighten"},
+  {"id": "D10_20_K1_TH7",     "windows": [10, 20],     "k": 1, "th": 0.07, "side": "both", "family": "overlap7_tighten"},
+  {"id": "T5_10_30_K1_TH3",   "windows": [5, 10, 30],  "k": 1, "th": 0.03, "side": "both", "family": "overlap7_tighten"},
+  {"id": "T10_15_30_K1_TH5",  "windows": [10, 15, 30], "k": 1, "th": 0.05, "side": "both", "family": "overlap7_tighten"},
+  {"id": "T5_15_30_K1_TH5",   "windows": [5, 15, 30],  "k": 1, "th": 0.05, "side": "both", "family": "overlap7_tighten"},
+  {"id": "T15_20_30_K1_TH5",  "windows": [15, 20, 30], "k": 1, "th": 0.05, "side": "both", "family": "overlap7_tighten"}
+ ],
+ "variant_count": 28,
+ "new_trials": 21,
+ "shortlist_screen": {
+  "rank_by": "timing_alpha_total",
+  "max_candidates": 3,
+  "min_trades": 15,
+  "timing_alpha_total_gt": 0.0,
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "worst_day_net13_gte": -190.0,
+  "note": "Descriptive check only; passing does NOT certify."
+ }
+}
