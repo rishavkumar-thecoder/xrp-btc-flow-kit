@@ -73,6 +73,7 @@ sample=dict(cell="x",variant="y",family="BE",trades=1,gross_total=10.0,max_trade
 p=X.pack_exit_variant("x__y",sample,"r5")
 assert p["daily"]["2026-08-01"]==[1,10.0,7.4,0.0,3.0,0,1]
 assert abs(p["scalars"]["max_trade_gross"]-10.0)<1e-9
+assert p["scalars"]["max_trade_identity_delta"]==0.0
 ok("T6_exit_packing_daily_alpha_and_concentration")
 # T9 R4/R5 variants can legitimately have undefined concentration ratios if gross<=0.
 sample["top_trade_share"]=None; sample["top_day_share"]=None
