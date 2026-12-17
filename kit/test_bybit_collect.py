@@ -34,6 +34,7 @@ raises(lambda: SG.assert_host("https://data.binance.vision/x", CFG), "HOST NOT A
 raises(lambda: SG.assert_host("https://api.bybit.com/v5/order/create", CFG), "FORBIDDEN")
 SG.assert_host("https://public.bybit.com/trading/XRPUSDT/XRPUSDT2026-01-01.csv.gz", CFG)
 SG.assert_host("https://api.bybit.com/v5/market/kline?category=linear", CFG)
+SG.assert_host("https://api.bytick.com/v5/market/kline?category=spot", CFG)
 assert SG.day_class("2026-01-01", CFG)[0] == "teacher"
 assert SG.day_class("2026-08-31", CFG)[0] == "teacher"
 assert SG.day_class("2026-09-01", CFG)[0] == "sealed_tail"

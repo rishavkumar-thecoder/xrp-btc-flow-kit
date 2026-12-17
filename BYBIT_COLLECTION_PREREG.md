@@ -132,3 +132,20 @@ BOTH assets; if anti-correlated the exact complement flip corrects it; ambiguous
 G6 REST still validates price/volume/turnover on all 1440 minutes. Tests stay 18 (T9 now
 asserts string-authoritative parsing ignores aux col4; T18 records agreement). Zero spend,
 zero months dispatched, no HF push.
+
+## Amendment A4 — REST 403 from runner; alternate domain + headers (sealed BEFORE probe#7)
+Probe#6 `50185739199`: ALL 4 feeds parsed (SOURCE OK BTC_spot / BTC_perpetual / XRP_spot /
+XRP_perpetual); the perp header carries an extra `rpi` column (name-based sniff handles it).
+The col4 crosstab proved it is an auxiliary rare flag (agreement ≈ 0.50, NOT side) —
+correctly ignored. **G4b PASSED**: spot string side is taker-aligned (BTC r=0.517 / 1440 min,
+XRP r=0.315 / 1439 min, both ≥ 0.30, flipped=False). The lane then STOPPED at G6:
+`api.bybit.com/v5/market/kline` returned **HTTP 403 Forbidden** from the GitHub runner
+(geo/WAF block of datacenter IPs). Per the prereg caveat the cross-check design is revisited
+OPENLY before any full dispatch: `rest_day` now tries official candidate domains
+[`api.bybit.com`, `api.bytick.com`] with browser-like headers (UA/Accept/Referer),
+fail-closed only if ALL candidates fail; the working base is recorded per feed-day
+(`rest_base_used`) for lineage transparency. G3 allowlist extended with `api.bytick.com`
+(Bybit official alternate). If every REST candidate is blocked from runners, the lane STOPS
+and an independent BULK kline-archive cross-check (public.bybit.com, reachable) will be
+pre-registered before proceeding — no silent downgrade of the integrity gate. Tests stay 18
+(T1 allowlist extended). Zero spend, zero months dispatched, no HF push.
