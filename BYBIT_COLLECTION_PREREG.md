@@ -118,3 +118,17 @@ cannot match independent klines. Symbol authority remains the hash-locked URL (n
 column). Tests now 18 (T2/T9/T13 updated to the real layout, T17 diagnostics path, T18
 spot positional end-to-end + side_num agreement). Zero spend, zero months dispatched, no
 HF push, laptop market bytes = 0; one-shot discipline unchanged.
+
+## Amendment A3 — col4 auxiliary, side STRING-authoritative (sealed BEFORE probe#6)
+Probe#5 `50185241106`: positional mapping correct (ts/price/qty parsed), but the added
+side string↔numeric cross-check FAILED on the 2M-row chunk — col4 (numeric) is NOT a
+simple side duplicate (buy↔0 holds for the first rows but not all). The falsified
+assumption is removed: **col3 side STRING (buy/sell) is authoritative**; col4 is an
+auxiliary publisher flag of unknown semantics. The hard cross-check is replaced by an
+INFORMATIONAL crosstab (side_str × side_num) + agreement rate recorded in every
+report/log. The independent side-integrity gate is **G4b**: spot taker-buy-quote share
+must correlate with perp (unambiguous Buy/Sell) at |r| ≥ 0.30 on ≥ 600 common minutes for
+BOTH assets; if anti-correlated the exact complement flip corrects it; ambiguous → STOP.
+G6 REST still validates price/volume/turnover on all 1440 minutes. Tests stay 18 (T9 now
+asserts string-authoritative parsing ignores aux col4; T18 records agreement). Zero spend,
+zero months dispatched, no HF push.

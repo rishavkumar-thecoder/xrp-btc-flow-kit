@@ -147,8 +147,9 @@ t_ns, b_ns, q_ns, p_ns, _ = BC.norm_chunk(df_ns, cols_ns, "XRPUSDT", LO, HI)
 assert int(t_ns[0]) == LO + 1000 and bool(b_ns[0]) is True and q_ns[0] == 1.0 and p_ns[0] == 2.0
 df_bad = pd.DataFrame([[LO + 1000, 2.0, 1.0, "Neutral", 0]], columns=hdr_ns)
 raises(lambda: BC.norm_chunk(df_bad, cols_ns, "XRPUSDT", LO, HI), "side")
-df_dis = pd.DataFrame([[LO + 1000, 2.0, 1.0, "buy", 1]], columns=hdr_ns)  # string/num disagree
-raises(lambda: BC.norm_chunk(df_dis, cols_ns, "XRPUSDT", LO, HI), "disagree")
+df_dis = pd.DataFrame([[LO + 1000, 2.0, 1.0, "buy", 1]], columns=hdr_ns)  # aux numeric disagrees
+t_d, b_d, q_d, p_d, _ = BC.norm_chunk(df_dis, cols_ns, "XRPUSDT", LO, HI)
+assert bool(b_d[0]) is True   # side from STRING col3 is authoritative; aux col4 ignored
 ok("row_validation_fail_closed")
 
 # T10 notional cross-check gate via synthetic gz (stream_zip end-to-end)
@@ -266,6 +267,7 @@ with tempfile.TemporaryDirectory() as td:
         f.write("%s,87643.4,0.000095,sell,1\n" % (LO + 1509))
     st = {}; part = BC.stream_zip(gp, "BTCUSDT", LO, HI, CFG, st)
     assert st["header"] == ["id", "timestamp", "price", "volume", "side"] and st["side_values"] == ["buy", "sell"]
+    assert st["side_num_agreement"] == 1.0   # buy<->0, sell<->1 on these synthetic rows
     m0 = part.loc[LO]
     assert abs(m0["quote"] - (0.000101 * 87643.4 + 0.000095 * 87643.4)) < 1e-9
     assert abs(m0["tbq"] - 0.000101 * 87643.4) < 1e-9   # only the buy row

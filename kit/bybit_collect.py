@@ -151,10 +151,9 @@ def norm_chunk(df, cols, symbol, lo_ms, hi_ms, side_map=None):
         is_buy = (mapped == "buy").to_numpy()
     else:
         raise RuntimeError("SCHEMA: bad side values %s" % sorted(side.unique())[:5])
-    if cols.get("side_num") is not None:
-        sn = df.iloc[:, cols["side_num"]].astype(str).str.strip().to_numpy()
-        if not (sn == np.where(is_buy, "0", "1")).all():
-            raise RuntimeError("SCHEMA: side string/numeric disagree (want buy<->0, sell<->1)")
+    # col3 side STRING (buy/sell) is authoritative; col4 numeric is an auxiliary flag of
+    # publisher-specific semantics (NOT a simple side duplicate — probe#5 falsified buy<->0).
+    # G4b cross-venue flow alignment (+ exact complement flip) is the independent side gate.
     qty = df.iloc[:, cols["qty"]].astype("float64").to_numpy()
     px = df.iloc[:, cols["price"]].astype("float64").to_numpy()
     if not ((qty > 0).all() and (px > 0).all() and np.isfinite(qty).all() and np.isfinite(px).all()):
@@ -223,6 +222,13 @@ def stream_zip(path, symbol, lo_ms, hi_ms, cfg, stats, side_map=None):
                     symbol, cols["header"],
                     {k: cols[k] for k in ("time", "symbol", "side", "qty", "price")},
                     stats["side_values"]), flush=True)
+                if cols.get("side_num") is not None:
+                    ss = ch.iloc[:, cols["side"]].astype(str).str.strip().str.lower()
+                    sn = ch.iloc[:, cols["side_num"]].astype(str).str.strip()
+                    agree = float((sn.to_numpy() == np.where(ss.to_numpy() == "buy", "0", "1")).mean())
+                    stats["side_num_agreement"] = agree
+                    print("SIDE_NUM crosstab (rows=side_str cols=side_num):\n%s\nagreement_buy0_sell1=%.4f" % (
+                        pd.crosstab(ss, sn).to_string(), agree), flush=True)
             try:
                 t_ms, is_buy, qty, px, ns = norm_chunk(ch, cols, symbol, lo_ms, hi_ms, side_map=side_map)
             except Exception as e:
