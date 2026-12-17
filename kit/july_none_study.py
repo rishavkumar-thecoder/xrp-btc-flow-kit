@@ -1,10 +1,5 @@
 # -*- coding: utf-8 -*-
-"""july_none_study.py — Descriptive July-2026 census, NONE-only (frozen static 0.6% stop).
-
-Runs all 524 base/grid + mixed-k cells from kit/cross_audit_cells.json with ZERO
-risk tightening, ZERO BE/PT/TR, and ZERO stop/mode overrides. July-2026 only;
-refuses any non-July day or sealed tail.
-"""
+"""july_none_study.py — Descriptive July-2026 census, NONE-only (frozen static 0.6% stop)."""
 import os, json, argparse, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import seal_guard as SG
@@ -37,8 +32,9 @@ def main():
     a = ap.parse_args()
 
     cfg = SG.load_config()
-    A, eng_sha = RS.load_engine(a.engine, cfg)
-    lo, n = 10, 1440
+    A = SG.load_engine(a.engine, cfg)
+    eng_sha = SG.sha256(a.engine)
+    n = cfg["frozen"]["N"]; lo = cfg["frozen"]["LO"]
     man = json.load(open(a.manifest, encoding="utf-8"))
     days = sorted(man.keys())
     if not days or not all(d.startswith(JULY_PREFIX) for d in days):
@@ -48,7 +44,7 @@ def main():
         if cls == "sealed_tail":
             raise RuntimeError("REFUSED: sealed tail day %s" % day)
 
-    panels = {day: P.load_day(man[day], cfg) for day in days}
+    panels = {day: P.load_day(man[day]) for day in days}
     grid = json.load(open(a.cells, encoding="utf-8"))
     all_cells = list(grid["cells"]) + [
         dict(c, windows=[t[0] for t in c["triples"]], k=None, th=None)
@@ -84,6 +80,7 @@ def main():
         if (ci + 1) % 100 == 0:
             print("july NONE %d/%d done" % (ci + 1, len(all_cells)), flush=True)
 
+    SG.assert_constants(A, cfg)
     passive_long = {
         d: round((panels[d]["C"][-1] - panels[d]["O"][0]) / panels[d]["O"][0] * 1e4, 2)
         for d in days
@@ -98,9 +95,9 @@ def main():
         passive_long=passive_long,
     )
     os.makedirs(os.path.dirname(os.path.abspath(a.summary)), exist_ok=True)
-    json.dump(out, open(a.summary, "w", encoding="utf-8"), indent=1, sort_keys=True)
+    json.dump(RS._py(out), open(a.summary, "w", encoding="utf-8"), indent=1, sort_keys=True)
     print("WROTE %s | %d cells | %d days | passive_long=%.2f" % (
-        a.summary, len(cells_out), len(days), sum(passive_long.values())))
+        a.summary, len(cells_out), len(days), sum(passive_long.values())), flush=True)
 
 
 if __name__ == "__main__":
