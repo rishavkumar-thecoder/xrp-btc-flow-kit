@@ -1,0 +1,287 @@
+{
+ "aug_anchor_cells": [
+  {
+   "anchor": {
+    "gross_total": 413.63,
+    "net13_total": 164.03,
+    "net50_total": -546.37,
+    "stops_total": 38,
+    "timing_alpha_total": -325.24,
+    "trades": 96,
+    "worst_day_net13": -318.54
+   },
+   "id": "T10_15_20_K5_TH7",
+   "k": 5,
+   "side": "both",
+   "source": "R2 focus anchor (original 16-cell Aug run)",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ]
+  },
+  {
+   "anchor": {
+    "gross_total": 886.98,
+    "net13_total": 837.58,
+    "net50_total": 696.98,
+    "stops_total": 10,
+    "timing_alpha_total": 87.42,
+    "trades": 19,
+    "worst_day_net13": -91.03
+   },
+   "id": "T10_20_30_K5_TH10",
+   "k": 5,
+   "side": "both",
+   "source": "R3 cross-audit #50126529882",
+   "th": 0.1,
+   "windows": [
+    10,
+    20,
+    30
+   ]
+  },
+  {
+   "anchor": {
+    "gross_total": 770.4,
+    "net13_total": 666.4,
+    "net50_total": 370.4,
+    "stops_total": 16,
+    "timing_alpha_total": 20.73,
+    "trades": 40,
+    "worst_day_net13": -125.2
+   },
+   "id": "D10_30_K5_TH10",
+   "k": 5,
+   "side": "both",
+   "source": "R3 cross-audit #50126529882",
+   "th": 0.1,
+   "windows": [
+    10,
+    30
+   ]
+  },
+  {
+   "anchor": {
+    "gross_total": 2791.01,
+    "net13_total": 2515.4,
+    "net50_total": 1731.0,
+    "stops_total": 34,
+    "timing_alpha_total": -169.53,
+    "trades": 106,
+    "worst_day_net13": -254.45
+   },
+   "id": "T10_20_30_K5_TH5",
+   "k": 5,
+   "side": "both",
+   "source": "R3 cross-audit #50126529882",
+   "th": 0.05,
+   "windows": [
+    10,
+    20,
+    30
+   ]
+  }
+ ],
+ "cells": [
+  {
+   "buffers_bps": [
+    null
+   ],
+   "id": "H_A",
+   "k": 1,
+   "label": "NEW_TO_JULY_LOCKED_BASELINE",
+   "role": "baseline_reference",
+   "side": "short",
+   "th": 0.05,
+   "windows": [
+    10
+   ],
+   "zero_fee_ladder": false
+  },
+  {
+   "buffers_bps": [
+    null
+   ],
+   "id": "C1",
+   "k": 5,
+   "label": "VERIFICATION_ONLY_CENSUS_SPENT",
+   "role": "challenger_fee",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    20,
+    30
+   ],
+   "zero_fee_ladder": false
+  },
+  {
+   "buffers_bps": [
+    null,
+    20
+   ],
+   "id": "C2",
+   "k": 5,
+   "label": "VALIDATION_PARTIAL",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.1,
+   "windows": [
+    10,
+    30
+   ],
+   "zero_fee_ladder": true
+  },
+  {
+   "buffers_bps": [
+    null,
+    10
+   ],
+   "focus_replay": true,
+   "id": "C3",
+   "k": 5,
+   "label": "VALIDATION_PARTIAL",
+   "role": "challenger_zero_fee",
+   "side": "both",
+   "th": 0.07,
+   "windows": [
+    10,
+    15,
+    20
+   ],
+   "zero_fee_ladder": true
+  },
+  {
+   "buffers_bps": [
+    null
+   ],
+   "id": "C4",
+   "ineligible_reason": "Aug worst_day_net13 -254.45 breaches sealed -150 budget; July pass cannot rescue it",
+   "k": 5,
+   "label": "VERIFICATION_ONLY_NEVER_PROMOTABLE",
+   "role": "descriptive_budget_ineligible",
+   "side": "both",
+   "th": 0.05,
+   "windows": [
+    10,
+    20,
+    30
+   ],
+   "zero_fee_ladder": false
+  }
+ ],
+ "grid_id": "JULY_VALIDATION_R1",
+ "honesty": [
+  "Watchlist fixed 2026-12-18 01:20 from SPENT Aug+Dec only (JULY_VALIDATION_PREREG_DRAFT.md), before any cell-level July result was read by this lane's author",
+  "Aggregate July census pass-rates (4/524 alpha>0 etc.) were visible in tool history before seal; no cell-level July strategy values were read pre-seal",
+  "C1/C4 NONE rows are VERIFICATION of the census, not validation; C2/C3 tightened rows are VALIDATION_PARTIAL (overlay new to July, base NONE behavior already known)",
+  "H_A short-only was NOT in the census (its 5 short cells are other configs) -> H_A July row is new, but H_A is the locked baseline: reported, never tuned, never shortlisted",
+  "Budget sealed at -150 primary (conservative) under user delegation 2026-12-18; -190 reported as sensitivity only; not tuned to any July result",
+  "H_A here is the hosted BN4 implementation of the locked short-only W10/K1/5pp signal (original H_A context was all-exchange; BN4 is the hosted proxy)",
+  "Removal definitions identical to frozen aggregate: best day = argmax net13, best trade = max gross; zero-fee ladder costs are per-trade bps on gross"
+ ],
+ "july_corpus_gate": {
+  "bytes": 9004194,
+  "days": 31,
+  "feed_zip_sha256": {
+   "BTC_perpetual": "f18440bb58f0c7e1ff63cbb906132002877c4914540c8aebab920da6937cff73",
+   "BTC_spot": "3ef15c84353da48e1c7c5fd99b9751cb036bf8986ed47f7cd1be63359c0d4f6b",
+   "XRP_perpetual": "0cb5c416531326d23013fb5f38dc8fd9b83f60768d349ae4dacae69da0e4403a",
+   "XRP_spot": "835f0da43f23c0d43431c81f9f5976794484b95c21b075b8de3a38c5b29eed16"
+  },
+  "parquet_path": "parquet_july/flow_2026-07.parquet",
+  "passive_anchor_source": "july_none_summary.json (census #50142518687) - market descriptor, cross-run corpus integrity",
+  "passive_long_anchor": {
+   "2026-07-01": 125.05,
+   "2026-07-02": 329.66,
+   "2026-07-03": 430.42,
+   "2026-07-04": 200.16,
+   "2026-07-05": -3.46,
+   "2026-07-06": -104.62,
+   "2026-07-07": -290.06,
+   "2026-07-08": -190.73,
+   "2026-07-09": 24.77,
+   "2026-07-10": 102.48,
+   "2026-07-11": -69.75,
+   "2026-07-12": -99.43,
+   "2026-07-13": -171.37,
+   "2026-07-14": 414.28,
+   "2026-07-15": 12.6,
+   "2026-07-16": -235.48,
+   "2026-07-17": 19.33,
+   "2026-07-18": 34.91,
+   "2026-07-19": 45.78,
+   "2026-07-20": 132.14,
+   "2026-07-21": 282.42,
+   "2026-07-22": -14.87,
+   "2026-07-23": -298.76,
+   "2026-07-24": -144.5,
+   "2026-07-25": 53.15,
+   "2026-07-26": 140.37,
+   "2026-07-27": -426.03,
+   "2026-07-28": 30.98,
+   "2026-07-29": 43.98,
+   "2026-07-30": 84.79,
+   "2026-07-31": -195.84
+  },
+  "rows": 178560
+ },
+ "one_shot_rules": [
+  "This grid runs ONCE on July. No re-runs, no argmax-then-retest, no buffer sweeps added after results.",
+  "After this run July is SPENT for these 7 rows; forward Dec14->Jan12 stays pristine for the ~Jan-13 one-shot.",
+  "Any pass is hypothesis support, not certification; promotion decisions remain user-gated."
+ ],
+ "predeclared": "2026-12-18 - git commit timestamp of this file is the authoritative seal, BEFORE any dispatch of july_validate.yml",
+ "primary_fee_screen": {
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "min_trades": 15,
+  "net13_total_gt": 0.0,
+  "timing_alpha_total_gt": 0.0,
+  "top_trade_share_of_total_gross_lte": 0.5,
+  "worst_day_net13_gte": -150.0
+ },
+ "purpose": "One-shot July-2026 validation/verification of the Aug+Dec watchlist. July NONE census (#50142518687) already spent July for NONE configs; only H_A short, C2@20b, C3@10b are NEW to July. Nothing here certifies for live trading.",
+ "sensitivity_screen": {
+  "note": "report-only, cannot certify",
+  "worst_day_net13_gte": -190.0
+ },
+ "shortlist_rules": {
+  "eligible_roles": [
+   "challenger_fee",
+   "challenger_zero_fee"
+  ],
+  "max_candidates": 3,
+  "note": "H_A and C4 are never shortlisted. Empty shortlist is a valid, honest outcome.",
+  "rank_by": "timing_alpha_total"
+ },
+ "status_label": "JULY_VALIDATION_PARTIAL_NOT_CERTIFICATION",
+ "tighten_spec": {
+  "port": "refine_tighten_study.sim_tighten, equivalence-gated vs frozen engine at buf None on every July day",
+  "semantics": "after stop/signal checks at bar j, warning AGAINST position ratchets stop toward C[j]*(1-/+buf); favorable-only; effective j+1; rm_stop iff moved from initial 60bps hard",
+  "warning_cell": {
+   "k": 1,
+   "note": "W10_K1 5pp RAW masks, exactly as R2/R4 port",
+   "th": 0.05,
+   "windows": [
+    10
+   ]
+  }
+ },
+ "zero_fee_screen": {
+  "alpha0_def": "timing_alpha_total + 2.6*trades (matched benchmark B is fee-free)",
+  "applies_to": [
+   "C2",
+   "C3"
+  ],
+  "ladder_bps": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "pass_requires": "alpha0>0 AND net@2bps>0 AND ex_best_day_gross@2bps>0 AND ex_best_trade_gross@2bps>0"
+ }
+}

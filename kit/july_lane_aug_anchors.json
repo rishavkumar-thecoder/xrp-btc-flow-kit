@@ -1,0 +1,29 @@
+{
+ "D10_30_K5_TH10": {
+  "gross_total": 770.4,
+  "net13_total": 666.4,
+  "net50_total": 370.4,
+  "stops_total": 16,
+  "timing_alpha_total": 20.73,
+  "trades": 40,
+  "worst_day_net13": -125.2
+ },
+ "T10_20_30_K5_TH10": {
+  "gross_total": 886.98,
+  "net13_total": 837.58,
+  "net50_total": 696.98,
+  "stops_total": 10,
+  "timing_alpha_total": 87.42,
+  "trades": 19,
+  "worst_day_net13": -91.03
+ },
+ "T10_20_30_K5_TH5": {
+  "gross_total": 2791.01,
+  "net13_total": 2515.4,
+  "net50_total": 1731.0,
+  "stops_total": 34,
+  "timing_alpha_total": -169.53,
+  "trades": 106,
+  "worst_day_net13": -254.45
+ }
+}

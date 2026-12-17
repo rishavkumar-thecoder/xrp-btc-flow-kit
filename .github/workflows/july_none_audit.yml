@@ -1,5 +1,7 @@
-# july_none_audit.yml — Descriptive July-2026 census, NONE-only (524 cells, static 0.6% stop).
-# Pulls parquet_july/ ONLY; Aug parquet/ and forward/ untouched; manual dispatch only.
+# july_none_audit.yml — RETIRED (spend-guard). The 524-cell July NONE census already ran
+# successfully (#50142518687, commit 367ce2d). July is SPENT for NONE configs; this workflow
+# now fails fast BEFORE any checkout/data/sim so the month can never be double-spent.
+# Kept for provenance. Successor lane: july_validate.yml (sealed 7-row grid).
 name: july-none-audit
 
 on:
@@ -13,10 +15,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - name: Lane guard (July-only, NONE-only, descriptive)
+      - name: SPEND GUARD — RETIRED (July NONE census already ran)
         run: |
-          echo "JULY-ONLY NONE-ONLY lane: parquet_july/ prefix hardcoded; forward/ and Aug unreachable."
-          echo "Runs all 524 base/grid + mixed-k cells with static 0.6% stop (no tightening, no BE/PT/TR)."
+          echo "RETIRED: the 524-cell July NONE census ALREADY RAN SUCCESSFULLY (#50142518687,"
+          echo "commit 367ce2d, 2026-12-18). July is SPENT for NONE configs. Re-running would"
+          echo "double-spend the month and violate one-shot discipline. Fail-closed retired."
+          echo "Use july_validate.yml (sealed 7-row validation grid) instead."
+          exit 1
 
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

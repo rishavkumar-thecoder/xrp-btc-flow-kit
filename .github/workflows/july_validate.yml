@@ -1,0 +1,120 @@
+# july_validate.yml — ONE-SHOT July-2026 validation/verification of the sealed watchlist.
+# July NONE census already spent July for NONE configs; only H_A short / C2@20b / C3@10b are NEW.
+# Pulls parquet_july/ (validation) + parquet/ (Aug spent anchors ONLY). forward/ unreachable.
+# NO cron. Manual dispatch only. Grid + screen + budget sealed in kit/july_validate_cells.json
+# at the commit timestamp BEFORE this workflow was first dispatched.
+name: july-validate
+
+on:
+  workflow_dispatch:
+    inputs:
+      trades:
+        description: "include full trade rows in the big artifact (summary stays small)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  july-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Lane guard (July-only validation, one-shot, nothing certifies)
+        run: |
+          echo "JULY_VALIDATION_R1: one-shot. July NONE already spent by census #50142518687."
+          echo "NEW to July: H_A short-only, C2 D10_30_K5_TH10@20b, C3 T10_15_20_K5_TH7@10b."
+          echo "C1/C4 NONE rows are verification vs the census. forward/ unreachable. No certification."
+
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+
+      - name: Offline unit tests (fail-closed before any data)
+        run: python kit/test_july_validate.py
+
+      - name: G1 engine + seal guards
+        run: |
+          mkdir -p data_july data_aug data/results summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data_july/selftest_cloud.json
+
+      - name: Pull July corpus (parquet_july/ ONLY) + Aug corpus (anchors only)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          python kit/hf_store.py pull --prefix parquet_july --dest data_hf_july
+          python kit/hf_store.py pull --prefix parquet --dest data_hf_aug
+
+      - name: Rebuild day folders from parquet (same builder => bit-exact)
+        run: |
+          python - <<'PY'
+          import sys, glob, json
+          sys.path.insert(0, 'kit')
+          import parquet_io as PQ
+          for src, dst, out in (('data_hf_july/parquet_july/*.parquet', 'data_july', 'data_july/manifest.json'),
+                                ('data_hf_aug/parquet/*.parquet', 'data_aug', 'data_aug/manifest.json')):
+              man = {}
+              for p in sorted(glob.glob(src)):
+                  m, skipped = PQ.unpack(p, dst, allow_out_of_range=False)
+                  man.update(m)
+                  print(p, '->', len(m), 'days; skipped', skipped or 'none')
+              json.dump(man, open(out, 'w'), indent=1, sort_keys=True)
+              print(out, 'TOTAL DAYS', len(man))
+          PY
+
+      - name: Run sealed July validation grid (gates G1-G6 fail-closed)
+        run: |
+          python kit/july_validate.py --engine engine/analyze_locked.py \
+            --july-manifest data_july/manifest.json \
+            --aug-manifest data_aug/manifest.json \
+            --july-parquet data_hf_july/parquet_july/flow_2026-07.parquet \
+            --cells kit/july_validate_cells.json \
+            ${{ github.event.inputs.trades == 'true' && '--trades' || '' }} \
+            --out data/results/july_validation_results.json
+
+      - name: Tiny summary (only this reaches the laptop)
+        run: |
+          python - <<'PY'
+          import json, os
+          r = json.load(open('data/results/july_validation_results.json'))
+          s = {k: r[k] for k in ('status','grid_id','grid_sha256','engine_sha256','config_sha256',
+                                 'days','gates','primary_fee_screen','sensitivity_screen','zero_fee_screen',
+                                 'shortlist_fee','shortlist_zero_fee','honesty','one_shot_rules','passive_long')}
+          s['rows'] = {}
+          for k, v in r['rows'].items():
+              a = v['aggregate']
+              row = {x: a[x] for x in (
+                  'trades','gross_total','net13_total','net50_total','timing_alpha_total',
+                  'worst_day_net13','worst_day_net50','days_net13_positive','days_net50_positive',
+                  'cumulative_net13_max_drawdown_bps','top_day_share_of_total_gross',
+                  'top_trade_share_of_total_gross','ex_best_day_net13','ex_best_trade_net13',
+                  'win_rate_net13','stops_total','best_day','best_trade')}
+              row['extras'] = v['extras']
+              row['rubric'] = a['rubric']
+              row['params'] = {x: v[x] for x in ('cell','role','label','windows','k','th','side','buf_bps')}
+              row['fee_screen_pass'] = v['fee_screen_pass']
+              row['sensitivity_190_pass'] = v['sensitivity_190_pass']
+              if 'zero_fee' in v:
+                  row['zero_fee'] = v['zero_fee']
+              s['rows'][k] = row
+          os.makedirs('summary', exist_ok=True)
+          json.dump(s, open('summary/july_validation_summary.json','w'), indent=1, sort_keys=True)
+          print('summary bytes:', os.path.getsize('summary/july_validation_summary.json'))
+          print('results bytes:', os.path.getsize('data/results/july_validation_results.json'))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: july_validation_results
+          path: data/results/july_validation_results.json
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: july_validation_summary
+          path: summary/july_validation_summary.json
+          retention-days: 90
