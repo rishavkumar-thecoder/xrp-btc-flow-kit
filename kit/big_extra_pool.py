@@ -38,6 +38,23 @@ def pool_extra_metrics(months,daily_by_month,scalars_by_month,agg_by_month,ladde
  return p
 
 
+def validate_monthly_signatures(det,grid):
+ # Monthly artifacts intentionally do not carry config_sha256. Validate only the
+ # five registered hashes actually emitted by the immutable monthly runner.
+ fields=("engine_sha256","grid_sha256","none_grid_sha256","r4_grid_sha256","r5_grid_sha256")
+ if not det: raise RuntimeError("no monthly detail artifacts to validate")
+ try:
+  signatures={tuple(d[k] for k in fields) for d in det.values()}
+ except KeyError as e:
+  raise RuntimeError("monthly detail artifact is missing required hash field "+str(e))
+ if len(signatures)!=1: raise RuntimeError("engine/grid/source hash drift across month jobs")
+ expected=(grid["engine_sha256"],grid["monthly_grid_sha256"],grid["source_shas"]["cross_audit_cells"],
+           grid["source_shas"]["r4_grid"],grid["source_shas"]["r5_grid"])
+ actual=next(iter(signatures))
+ if actual!=expected: raise RuntimeError("monthly artifacts do not match their pre-registered monthly grid/source hashes")
+ return actual
+
+
 def pool_details(run_ids,token,repo,dest):
  class NoAuthRedirect(urllib.request.HTTPRedirectHandler):
   def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -89,11 +106,7 @@ def main():
  if len(runs)!=8: raise RuntimeError("expected exactly eight month runs")
  det=pool_details(runs,token,repo,a.details)
  if sorted(det)!=sorted(months): raise RuntimeError("month coverage mismatch")
- shas={(d["engine_sha256"],d["grid_sha256"],d["none_grid_sha256"],d["r4_grid_sha256"],d["r5_grid_sha256"],d["config_sha256"]) for d in det.values()}
- if len(shas)!=1: raise RuntimeError("engine/grid/config hash drift across month jobs")
- expected=(grid["engine_sha256"],sha(a.grid),grid["source_shas"]["cross_audit_cells"],
-           grid["source_shas"]["r4_grid"],grid["source_shas"]["r5_grid"])
- if next(iter(shas))[:5]!=expected: raise RuntimeError("monthly artifacts do not match the exact sealed source/grid hashes")
+ monthly_signature=validate_monthly_signatures(det,grid)
  ref_ids=None
  for m,d in det.items():
   if len(d["rows"])!=306: raise RuntimeError("%s rows %d !=306"%(m,len(d["rows"])))
@@ -164,8 +177,9 @@ def main():
  counts={k:sum(1 for r in rows.values() if r["flags"][k]) for k in
          ("pooled_fee","sens190","zf2","fresh_fee","fresh_zf2","jack_robust")}
  out=dict(status=grid["status"],grid_id=grid["grid_id"],months=months,days_total=sum(len(x["days"]) for x in det.values()),
-   days_by_month={m:len(det[m]["days"]) for m in months},grid_sha256=next(iter(shas))[1],
-   engine_sha256=next(iter(shas))[0],counts=counts,primary_fee_screen=screen,
+   days_by_month={m:len(det[m]["days"]) for m in months},grid_sha256=monthly_signature[1],
+   pool_grid_sha256=sha(a.grid),monthly_grid_sha256=grid["monthly_grid_sha256"],
+   engine_sha256=monthly_signature[0],counts=counts,primary_fee_screen=screen,
    sensitivity_screen=grid["sensitivity_screen"],zero_fee_screen=grid["zero_fee_screen"],
    historical_unexamined_subset=fresh,
    fresh_subset_warning="Jan-Jun was unexamined before this analysis but the configurations were selected after July/August/December; it is not chronological or prospective OOS.",

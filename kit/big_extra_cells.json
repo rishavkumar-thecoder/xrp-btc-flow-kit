@@ -20,13 +20,13 @@
   ]
  },
  "code_shas": {
-  "big_extra_pool": "8c70a7d8365f6ea016419ed094fa4e63af6a65d456854372ee2d68479ca16ce7",
+  "big_extra_pool": "09659572ff0582503f9eb8b610e16f54527916ffaf595f299e612820e3d5e5d3",
   "big_extra_pool_workflow": "562b79d0636840f4c51b89b95f3c25322341bb09aa2b98a7574ed10845ef5589",
   "big_extra_study": "6aefb8e74a75ce30611689e98b7f2bf2d2ec172540f484ca1e09484bb22d4f5b",
   "big_extra_workflow": "8515c3a86f2af3fb4b7cea66c474d810816e2c1666678d50c9adbc31dc109235",
   "big_sample_pool": "dd96e92f5a0dccd2b599382fef25c482629a417fac5926ff60c9ef24789716e3",
   "big_sample_study": "6058bd4bf20a511c8277a4572255d11cbf9f5064756e398428a217d6120bc023",
-  "test_big_extra": "e3e67ac0a67d759334996f7cdd53ee7e6aec45f8e3b52729c11d87d5561cc138"
+  "test_big_extra": "2d3af91e1e5bb132a22347d7c2772c49edbbbc010cf55585c33f56ace0f0fde7"
  },
  "corpus": {
   "2026-01": {
@@ -120,6 +120,7 @@
   "Forward Dec14-Jan12 remains untouched and is the sole prospective proof surface.",
   "No orders or paper state are modified."
  ],
+ "monthly_grid_sha256": "51ecbb1a239541f5bffaea0ce58a1e535740e8ffcf05400f87bd8f309bcf39ec",
  "months": [
   "2026-01",
   "2026-02",

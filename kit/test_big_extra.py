@@ -41,6 +41,7 @@ def sha(path):
 assert sha(os.path.join(HERE,"big_extra_aug_fixtures.json"))==g["fixtures_sha256"]
 assert sha(os.path.join(HERE,"big_sample_cells.json"))==g["source_shas"]["big_sample_cells"]
 assert g["primary_fee_screen"]==L("big_sample_cells.json")["primary_fee_screen"]
+assert g["monthly_grid_sha256"]=="51ecbb1a239541f5bffaea0ce58a1e535740e8ffcf05400f87bd8f309bcf39ec"
 ok("T2_243d_corpus_Aug_fixtures_and_sealed_screen_hashes")
 cfg=SG.load_config(); engine=os.path.join(HERE,"..","engine","analyze_locked.py")
 A=SG.load_engine(engine,cfg)
@@ -106,4 +107,14 @@ zero_agg={"2026-01":dict(trades=0,gross_total=0.0,net13_total=0.0,net50_total=0.
 pz=XP.pool_extra_metrics(["2026-01"],zero_daily,zero_scalar,zero_agg,[0,1,2,3])
 assert pz["n"]==0 and pz["top1"] is None and pz["exBT13"]==0.0
 ok("T8_pool_exact_trade_totals_and_zero_trade_guard")
+# T10 monthly artifact signature contract: no config_sha256 is emitted or required.
+expected_sig=(g["engine_sha256"],g["monthly_grid_sha256"],g["source_shas"]["cross_audit_cells"],
+              g["source_shas"]["r4_grid"],g["source_shas"]["r5_grid"])
+detail_sig={m:dict(zip(("engine_sha256","grid_sha256","none_grid_sha256","r4_grid_sha256","r5_grid_sha256"),expected_sig)) for m in g["months"]}
+assert XP.validate_monthly_signatures(detail_sig,g)==expected_sig
+bad_grid=dict(g); bad_grid["monthly_grid_sha256"]="0"*64
+try: XP.validate_monthly_signatures(detail_sig,bad_grid)
+except RuntimeError: pass
+else: raise AssertionError("monthly grid mismatch was not rejected")
+ok("T10_monthly_hash_contract_without_config_sha256")
 print("ALL",len(PASS),"TESTS PASS",flush=True)
