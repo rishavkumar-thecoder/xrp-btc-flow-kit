@@ -188,6 +188,9 @@ def summarize_variant(cell,variant,per_day,rows_by_day,baseline_rows):
       cell=cell["id"],rank=cell["rank"],windows=cell["windows"],k=cell["k"],theta_pp=round(cell["th"]*100,4),
       variant=variant["id"],family=variant["family"],
       trades=n,gross_total=gross,zero_fee_pnl_bps=gross,
+      max_trade_gross=round(max((float(t["gross"]) for t in flat),default=0.0),3),
+      min_trade_gross=round(min((float(t["gross"]) for t in flat),default=0.0),3),
+      top3_trade_gross=round(sum(sorted((float(t["gross"]) for t in flat),reverse=True)[:3]),3),
       net13_total=round(gross-FEE13*n,2),net50_total=round(gross-FEE50*n,2),
       wins=sum(1 for t in flat if t["gross"]>0),losses=sum(1 for t in flat if t["gross"]<0),
       win_rate_gross=round(sum(1 for t in flat if t["gross"]>0)/n,4) if n else None,
@@ -212,7 +215,10 @@ def summarize_variant(cell,variant,per_day,rows_by_day,baseline_rows):
       close_to_close_timing_alpha_proxy=agg["timing_alpha_total"],
       daily=[dict(day=d,trades=per_day[d]["n"],gross=per_day[d]["gross"],
                   net13=per_day[d]["net13"],net50=per_day[d]["net50"],
-                  wins=per_day[d]["wins"],stops=per_day[d]["stops"],
+                  timing_alpha=per_day[d]["timing_alpha"],
+                  wins=per_day[d]["wins"],
+                  wins_net13=sum(1 for t in rows_by_day[d] if t["gross"]-FEE13>0),
+                  stops=per_day[d]["stops"],
                   dynamic_stops=per_day[d].get("dynamic_stops",0),
                   stall_exits=per_day[d].get("stall_exits",0)) for d in days]
     )

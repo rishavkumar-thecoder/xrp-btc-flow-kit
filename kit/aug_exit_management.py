@@ -125,8 +125,11 @@ def summarize(cell,v,per_day,rows_by_day,base_rows):
  reasons={k:sum(1 for t in flat if t["reason"].startswith(k)) for k in ("stop","break_even","trailing","partial")}
  gross_days=[per_day[d]["gross"] for d in days]
  return dict(cell=cell["id"],label=cell["label"],variant=v["id"],family=v["family"],params=v,
-  trades=n,gross_total=gross,zero_fee_pnl_bps=gross,net13_total=round(gross-FEE13*n,2),
-  net50_total=round(gross-FEE50*n,2),wins=sum(t["gross"]>0 for t in flat),
+  trades=n,gross_total=gross,zero_fee_pnl_bps=gross,
+  max_trade_gross=round(max((float(t["gross"]) for t in flat),default=0.0),3),
+  min_trade_gross=round(min((float(t["gross"]) for t in flat),default=0.0),3),
+  top3_trade_gross=round(sum(sorted((float(t["gross"]) for t in flat),reverse=True)[:3]),3),
+  net13_total=round(gross-FEE13*n,2),net50_total=round(gross-FEE50*n,2),wins=sum(t["gross"]>0 for t in flat),
   losses=sum(t["gross"]<0 for t in flat),win_rate_gross=round(sum(t["gross"]>0 for t in flat)/n,4) if n else None,
   long_trades=sum(t["side"]=="LONG" for t in flat),short_trades=sum(t["side"]=="SHORT" for t in flat),
   days_gross_positive=sum(per_day[d]["gross"]>0 for d in days),
@@ -148,7 +151,8 @@ def summarize(cell,v,per_day,rows_by_day,base_rows):
   delta_net50_vs_baseline=round(gross-sum(float(t["gross"]) for t in baseflat),2),
   close_to_close_timing_alpha_proxy=agg["timing_alpha_total"],
   daily=[dict(day=d,trades=per_day[d]["n"],gross=per_day[d]["gross"],net13=per_day[d]["net13"],
-    net50=per_day[d]["net50"],wins=per_day[d]["wins"],stops=per_day[d]["stops"],
+    net50=per_day[d]["net50"],timing_alpha=per_day[d]["timing_alpha"],wins=per_day[d]["wins"],
+    wins_net13=sum(1 for t in rows_by_day[d] if t["gross"]-FEE13>0),stops=per_day[d]["stops"],
     partial_trades=sum(t.get("partial_taken",False) for t in flat if t.get("day")==d)) for d in days])
 
 def run_cell(A,panels,days,cfg,cell,variants,lo,n):

@@ -1,0 +1,81 @@
+name: big-extra
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Teacher month to analyze"
+        required: true
+        type: choice
+        options:
+          - "2026-01"
+          - "2026-02"
+          - "2026-03"
+          - "2026-04"
+          - "2026-05"
+          - "2026-06"
+          - "2026-07"
+          - "2026-08"
+permissions:
+  contents: read
+jobs:
+  big-extra:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Lane guard (BIG_EXTRA_R1; bounded; no certification)
+        run: |
+          echo "BIG_EXTRA_R1: exactly 306 registered supplemental configurations."
+          echo "No forward/ access, no account data, no orders, no paper state."
+          echo "All historical months become SPENT after this run."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+      - name: Offline tests (before data)
+        run: python kit/test_big_extra.py
+      - name: Frozen engine and source self-test
+        run: |
+          mkdir -p data data_hf summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_cloud.json
+      - name: Pull sealed month Parquet only
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+          MONTH: ${{ inputs.month }}
+        run: |
+          PREFIX=$(python -c "import json,os;print(json.load(open('kit/big_extra_cells.json'))['corpus'][os.environ['MONTH']]['hf_prefix'])")
+          echo "Pulling prefix: $PREFIX"
+          python kit/hf_store.py pull --prefix "$PREFIX" --dest data_hf
+          echo "PREFIX=$PREFIX" >> "$GITHUB_ENV"
+      - name: Rebuild exact daily panels from Parquet
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          python - <<'PY'
+          import sys,glob,json,os
+          sys.path.insert(0,'kit')
+          import parquet_io as PQ
+          prefix=os.environ['PREFIX']
+          man={}
+          for p in sorted(glob.glob('data_hf/%s/*.parquet'%prefix)):
+              m,skipped=PQ.unpack(p,'data',allow_out_of_range=False)
+              man.update(m)
+              print(p,'days',len(m),'skipped',skipped or 'none')
+          json.dump(man,open('data/manifest.json','w'),indent=1,sort_keys=True)
+          print('MONTH DAYS',len(man))
+          PY
+      - name: Run registered 306-row monthly supplemental audit
+        env:
+          MONTH: ${{ inputs.month }}
+        run: |
+          python kit/big_extra_study.py --engine engine/analyze_locked.py \
+            --month "$MONTH" --manifest data/manifest.json \
+            --parquet "data_hf/$PREFIX/flow_$MONTH.parquet" \
+            --out "summary/big_extra_detail_$MONTH.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: big_extra_detail_${{ inputs.month }}
+          path: summary/big_extra_detail_${{ inputs.month }}.json
+          retention-days: 90

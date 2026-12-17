@@ -1,0 +1,39 @@
+name: big-extra-pool
+on:
+  workflow_dispatch:
+    inputs:
+      run_ids:
+        description: "Eight monthly BIG_EXTRA run IDs, Jan-Aug in order"
+        required: true
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  pool:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pooling dependencies
+        run: pip install "numpy>=1.26" "pandas>=2.1"
+      - name: Offline unit tests (before reading artifacts)
+        run: python kit/test_big_extra.py
+      - name: Pool eight monthly details and recheck gates
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUN_IDS: ${{ inputs.run_ids }}
+        run: |
+          mkdir -p summary pooled_details
+          python kit/big_extra_pool.py --run-ids "$RUN_IDS" \
+            --grid kit/big_extra_cells.json --out summary/big_extra_pooled.json \
+            --details pooled_details
+      - uses: actions/upload-artifact@v4
+        with:
+          name: big_extra_pooled
+          path: summary/big_extra_pooled.json
+          retention-days: 90

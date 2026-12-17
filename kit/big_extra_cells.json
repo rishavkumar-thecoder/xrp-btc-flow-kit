@@ -1,0 +1,667 @@
+{
+ "audit_axis": {
+  "cells": [
+   "D5_20_K5_TH10",
+   "T10_15_20_K3_TH5",
+   "T10_15_20_K5_TH7",
+   "T5_15_20_K3_TH5",
+   "T5_15_30_K3_TH3",
+   "D20_30_K5_TH3",
+   "S10_K1_TH5"
+  ],
+  "side_modes": [
+   "long_only",
+   "short_only",
+   "drift_240"
+  ],
+  "stop_modes": [
+   "static_10",
+   "atr60_25x"
+  ]
+ },
+ "code_shas": {
+  "big_extra_pool": "8c70a7d8365f6ea016419ed094fa4e63af6a65d456854372ee2d68479ca16ce7",
+  "big_extra_pool_workflow": "562b79d0636840f4c51b89b95f3c25322341bb09aa2b98a7574ed10845ef5589",
+  "big_extra_study": "6b7e7fce67e67e6a95bc5649fa8ca5cdd5261367e1c35c21ce22ad4c6c73578d",
+  "big_extra_workflow": "8515c3a86f2af3fb4b7cea66c474d810816e2c1666678d50c9adbc31dc109235",
+  "big_sample_pool": "dd96e92f5a0dccd2b599382fef25c482629a417fac5926ff60c9ef24789716e3",
+  "big_sample_study": "6058bd4bf20a511c8277a4572255d11cbf9f5064756e398428a217d6120bc023",
+  "test_big_extra": "2127745ac27177a85d5fda975af8a937416380446adf288c3ba4e1b85d2bb29e"
+ },
+ "corpus": {
+  "2026-01": {
+   "bytes": 9550501,
+   "days": 31,
+   "hf_prefix": "parquet_2026-01",
+   "parquet": "flow_2026-01.parquet",
+   "rows": 178560,
+   "source_run": "2026-01_50147413360"
+  },
+  "2026-02": {
+   "bytes": 8901793,
+   "days": 28,
+   "hf_prefix": "parquet_2026-02",
+   "parquet": "flow_2026-02.parquet",
+   "rows": 161280,
+   "source_run": "2026-02_50147981679"
+  },
+  "2026-03": {
+   "bytes": 9608128,
+   "days": 31,
+   "hf_prefix": "parquet_2026-03",
+   "parquet": "flow_2026-03.parquet",
+   "rows": 178560,
+   "source_run": "2026-03_50148532028"
+  },
+  "2026-04": {
+   "bytes": 9171169,
+   "days": 30,
+   "hf_prefix": "parquet_2026-04",
+   "parquet": "flow_2026-04.parquet",
+   "rows": 172800,
+   "source_run": "2026-04_50148954218"
+  },
+  "2026-05": {
+   "bytes": 9270159,
+   "days": 31,
+   "hf_prefix": "parquet_2026-05",
+   "parquet": "flow_2026-05.parquet",
+   "rows": 178560,
+   "source_run": "2026-05_50149300770"
+  },
+  "2026-06": {
+   "bytes": 9094732,
+   "days": 30,
+   "hf_prefix": "parquet_2026-06",
+   "parquet": "flow_2026-06.parquet",
+   "rows": 172800,
+   "source_run": "2026-06_50149711151"
+  },
+  "2026-07": {
+   "bytes": 9004194,
+   "days": 31,
+   "hf_prefix": "parquet_july",
+   "parquet": "flow_2026-07.parquet",
+   "rows": 178560,
+   "source_run": "july_50137441932"
+  },
+  "2026-08": {
+   "bytes": 9138097,
+   "days": 31,
+   "hf_prefix": "parquet",
+   "parquet": "flow_2026-08.parquet",
+   "rows": 178560,
+   "source_run": "aug_collect_cloud_out"
+  }
+ },
+ "counts": {
+  "audit_axis": 35,
+  "r4": 220,
+  "r5": 42,
+  "tighten_non_none": 9,
+  "total": 306
+ },
+ "engine_sha256": "1dc8ca7eb15ddc0afb8458d0e028abaa69eef094cfb0e51f17727a308a0beea6",
+ "exclusions": [
+  "16-feed/multi-venue strategies not eligible: Jan-Aug corpus has only Binance BTC/XRP spot+perpetual feeds.",
+  "Open-interest hypotheses not eligible: no OI data in the corpus.",
+  "Order-book/queue/volume-profile/footprint and aggTrades timing hypotheses not eligible: no tick/depth tape in this corpus.",
+  "30-second reconstruction not eligible from the minute-bar dataset.",
+  "R4/R5 are fixed-entry OHLC exit-management comparisons; early exits do not generate replacement entries.",
+  "R5 partial-take-profit exact-target fills are optimistic; no spread/slippage/funding/market impact/queue/latency."
+ ],
+ "fixtures_sha256": "cd62645b49c312a99bc002cf524e2ac003d229ac45d6bb57df0a24fe631b87c1",
+ "grid_id": "BIG_EXTRA_R1",
+ "honesty": [
+  "All Jan-Aug data are historical and now SPENT; Jul/Aug have already been used for selection.",
+  "Jan-Jun had not been examined before the Dec 18 run but was selected after July/Aug/Dec; it is NOT chronological out-of-sample validation.",
+  "August outputs are exact reproduction fixtures, not independent evidence.",
+  "R4/R5 and the audit-axis configs are retrospective hypotheses selected on spent Aug/Dec samples.",
+  "Forward Dec14-Jan12 remains untouched and is the sole prospective proof surface.",
+  "No orders or paper state are modified."
+ ],
+ "months": [
+  "2026-01",
+  "2026-02",
+  "2026-03",
+  "2026-04",
+  "2026-05",
+  "2026-06",
+  "2026-07",
+  "2026-08"
+ ],
+ "primary_fee_screen": {
+  "ex_best_day_net13_gt": 0.0,
+  "ex_best_trade_net13_gt": 0.0,
+  "min_trades": 15,
+  "net13_total_gt": 0.0,
+  "timing_alpha_total_gt": 0.0,
+  "top_trade_share_of_total_gross_lte": 0.5,
+  "worst_day_net13_gte": -150.0
+ },
+ "r4": {
+  "cells": [
+   {
+    "id": "D10_20_K3_TH7",
+    "k": 3,
+    "rank": 1,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     10,
+     20
+    ]
+   },
+   {
+    "id": "T5_10_20_K3_TH7",
+    "k": 3,
+    "rank": 2,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     5,
+     10,
+     20
+    ]
+   },
+   {
+    "id": "T10_20_30_K3_TH7",
+    "k": 3,
+    "rank": 3,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     10,
+     20,
+     30
+    ]
+   },
+   {
+    "id": "T10_15_20_K3_TH5",
+    "k": 3,
+    "rank": 4,
+    "side": "both",
+    "th": 0.05,
+    "windows": [
+     10,
+     15,
+     20
+    ]
+   },
+   {
+    "id": "T15_20_30_K3_TH3",
+    "k": 3,
+    "rank": 5,
+    "side": "both",
+    "th": 0.03,
+    "windows": [
+     15,
+     20,
+     30
+    ]
+   },
+   {
+    "id": "D10_20_K2_TH5",
+    "k": 2,
+    "rank": 6,
+    "side": "both",
+    "th": 0.05,
+    "windows": [
+     10,
+     20
+    ]
+   },
+   {
+    "id": "T5_10_20_K2_TH7",
+    "k": 2,
+    "rank": 7,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     5,
+     10,
+     20
+    ]
+   },
+   {
+    "id": "T5_15_30_K5_TH10",
+    "k": 5,
+    "rank": 8,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     5,
+     15,
+     30
+    ]
+   },
+   {
+    "id": "D20_30_K5_TH10",
+    "k": 5,
+    "rank": 9,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     20,
+     30
+    ]
+   },
+   {
+    "id": "D10_20_K2_TH7",
+    "k": 2,
+    "rank": 10,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     10,
+     20
+    ]
+   },
+   {
+    "id": "D10_30_K3_TH7",
+    "k": 3,
+    "rank": 11,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     10,
+     30
+    ]
+   },
+   {
+    "id": "T5_20_30_K5_TH10",
+    "k": 5,
+    "rank": 12,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     5,
+     20,
+     30
+    ]
+   },
+   {
+    "id": "D15_30_K5_TH10",
+    "k": 5,
+    "rank": 13,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     15,
+     30
+    ]
+   },
+   {
+    "id": "D15_20_K3_TH5",
+    "k": 3,
+    "rank": 14,
+    "side": "both",
+    "th": 0.05,
+    "windows": [
+     15,
+     20
+    ]
+   },
+   {
+    "id": "T5_10_20_K2_TH5",
+    "k": 2,
+    "rank": 15,
+    "side": "both",
+    "th": 0.05,
+    "windows": [
+     5,
+     10,
+     20
+    ]
+   },
+   {
+    "id": "D5_30_K5_TH10",
+    "k": 5,
+    "rank": 16,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     5,
+     30
+    ]
+   },
+   {
+    "id": "T5_10_30_K3_TH7",
+    "k": 3,
+    "rank": 17,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     5,
+     10,
+     30
+    ]
+   },
+   {
+    "id": "D20_30_K3_TH7",
+    "k": 3,
+    "rank": 18,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     20,
+     30
+    ]
+   },
+   {
+    "id": "T5_20_30_K3_TH7",
+    "k": 3,
+    "rank": 19,
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     5,
+     20,
+     30
+    ]
+   },
+   {
+    "id": "S30_K5_TH10",
+    "k": 5,
+    "rank": 20,
+    "side": "both",
+    "th": 0.1,
+    "windows": [
+     30
+    ]
+   }
+  ],
+  "grid_id": "AUG_EXIT_OHLC_PROXY_R1",
+  "grid_sha256": "5cce9c4aed64087118fcc8ee318274939067a52071f38b2a39a98848b6769c54",
+  "source_r3_grid_sha256": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c",
+  "variants": [
+   {
+    "family": "fee_step",
+    "id": "USER_STEP_LAG_2P6",
+    "step": 2.6
+   },
+   {
+    "family": "fee_step",
+    "id": "USER_STEP_LAG_10",
+    "step": 10.0
+   },
+   {
+    "activation": 40.0,
+    "family": "s_curve",
+    "giveback": 0.45,
+    "id": "SCURVE_FLOOR",
+    "min_lock": 10.0,
+    "min_pullback": 25.0
+   },
+   {
+    "activation": 60.0,
+    "family": "s_curve",
+    "giveback": 0.65,
+    "id": "SCURVE_SOFT_A60",
+    "min_lock": 10.0,
+    "min_pullback": 60.0
+   },
+   {
+    "activation": 30.0,
+    "family": "atr_chandelier",
+    "id": "ATR20_CHANDELIER",
+    "max_distance": 90.0,
+    "min_distance": 20.0,
+    "multiplier": 1.75
+   },
+   {
+    "activation": 40.0,
+    "family": "atr_chandelier",
+    "id": "ATR20_WIDE_2P5",
+    "max_distance": 120.0,
+    "min_distance": 40.0,
+    "multiplier": 2.5
+   },
+   {
+    "activation": 30.0,
+    "family": "stall_retrace",
+    "giveback": 0.4,
+    "id": "STALL_RETRACE_8M",
+    "stale": 8
+   },
+   {
+    "activation": 30.0,
+    "family": "stall_retrace",
+    "giveback": 0.6,
+    "id": "STALL_RETRACE_15M_60_ASRUN8",
+    "note": "Reproduces prior December code's hard-coded >=8 stale gate.",
+    "stale": 8
+   },
+   {
+    "activation": 40.0,
+    "family": "stall_retrace",
+    "giveback": 0.7,
+    "id": "STALL_RETRACE_20M_70_ASRUN8",
+    "note": "Reproduces prior December code's hard-coded >=8 stale gate.",
+    "stale": 8
+   },
+   {
+    "activation": 30.0,
+    "family": "stall_retrace",
+    "giveback": 0.6,
+    "id": "STALL_RETRACE_15M_60_CORRECTED",
+    "note": "Correct intended 15-minute stale gate.",
+    "stale": 15
+   },
+   {
+    "activation": 40.0,
+    "family": "stall_retrace",
+    "giveback": 0.7,
+    "id": "STALL_RETRACE_20M_70_CORRECTED",
+    "note": "Correct intended 20-minute stale gate.",
+    "stale": 20
+   }
+  ]
+ },
+ "r5": {
+  "cells": [
+   {
+    "id": "T10_15_20_K5_TH5",
+    "k": 5,
+    "label": "TH5",
+    "side": "both",
+    "th": 0.05,
+    "windows": [
+     10,
+     15,
+     20
+    ]
+   },
+   {
+    "id": "T10_15_20_K5_TH7",
+    "k": 5,
+    "label": "TH7",
+    "side": "both",
+    "th": 0.07,
+    "windows": [
+     10,
+     15,
+     20
+    ]
+   }
+  ],
+  "grid_id": "AUG_EXIT_MANAGEMENT_OHLC_PROXY_R1",
+  "grid_sha256": "48a83909a0a6fbf0928a41295c68dcb7667252e5dbe81188af389979bc7e76ff",
+  "source_r3_grid_sha256": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c",
+  "variants": [
+   {
+    "activation": 20,
+    "family": "BE",
+    "id": "BE_A20_L0p0",
+    "lock": 0.0
+   },
+   {
+    "activation": 20,
+    "family": "BE",
+    "id": "BE_A20_L2p6",
+    "lock": 2.6
+   },
+   {
+    "activation": 30,
+    "family": "BE",
+    "id": "BE_A30_L0p0",
+    "lock": 0.0
+   },
+   {
+    "activation": 30,
+    "family": "BE",
+    "id": "BE_A30_L2p6",
+    "lock": 2.6
+   },
+   {
+    "activation": 40,
+    "family": "BE",
+    "id": "BE_A40_L0p0",
+    "lock": 0.0
+   },
+   {
+    "activation": 40,
+    "family": "BE",
+    "id": "BE_A40_L2p6",
+    "lock": 2.6
+   },
+   {
+    "family": "PT",
+    "fraction": 0.25,
+    "id": "PT_T30_Q25",
+    "target": 30
+   },
+   {
+    "family": "PT",
+    "fraction": 0.5,
+    "id": "PT_T30_Q50",
+    "target": 30
+   },
+   {
+    "family": "PT",
+    "fraction": 0.25,
+    "id": "PT_T50_Q25",
+    "target": 50
+   },
+   {
+    "family": "PT",
+    "fraction": 0.5,
+    "id": "PT_T50_Q50",
+    "target": 50
+   },
+   {
+    "family": "PT",
+    "fraction": 0.25,
+    "id": "PT_T75_Q25",
+    "target": 75
+   },
+   {
+    "family": "PT",
+    "fraction": 0.5,
+    "id": "PT_T75_Q50",
+    "target": 75
+   },
+   {
+    "activation": 20,
+    "distance": 20,
+    "family": "TR",
+    "id": "TR_A20_D20"
+   },
+   {
+    "activation": 20,
+    "distance": 30,
+    "family": "TR",
+    "id": "TR_A20_D30"
+   },
+   {
+    "activation": 20,
+    "distance": 40,
+    "family": "TR",
+    "id": "TR_A20_D40"
+   },
+   {
+    "activation": 30,
+    "distance": 20,
+    "family": "TR",
+    "id": "TR_A30_D20"
+   },
+   {
+    "activation": 30,
+    "distance": 30,
+    "family": "TR",
+    "id": "TR_A30_D30"
+   },
+   {
+    "activation": 30,
+    "distance": 40,
+    "family": "TR",
+    "id": "TR_A30_D40"
+   },
+   {
+    "activation": 40,
+    "distance": 20,
+    "family": "TR",
+    "id": "TR_A40_D20"
+   },
+   {
+    "activation": 40,
+    "distance": 30,
+    "family": "TR",
+    "id": "TR_A40_D30"
+   },
+   {
+    "activation": 40,
+    "distance": 40,
+    "family": "TR",
+    "id": "TR_A40_D40"
+   }
+  ]
+ },
+ "sensitivity_screen": {
+  "note": "report-only, cannot certify",
+  "worst_day_net13_gte": -190.0
+ },
+ "source_shas": {
+  "big_sample_cells": "e8babe7d92889e61404df1ee8b525f5d406679cd3f16c73266c34d0e29b66380",
+  "cross_audit_cells": "3101720738fba3c8ef19f7bba09ea45dadea7b386d5fb623f619b2cdcdf9c46c",
+  "cross_audit_study": "c38ebbaba6781314e5b6c9e9698ee119c11e620da7fe5551771bed5d7c936345",
+  "panel_module": "629d1c613a1b0eace6b8186343709945fe9709906fbc567b6ebd0a248e09aca3",
+  "r4_grid": "5cce9c4aed64087118fcc8ee318274939067a52071f38b2a39a98848b6769c54",
+  "r4_module": "e3998fc90a89c51cab9693fb60849b6bc20001632d5d7c33f8145645d706bc91",
+  "r5_grid": "48a83909a0a6fbf0928a41295c68dcb7667252e5dbe81188af389979bc7e76ff",
+  "r5_module": "4addebf7ccbdb212a0b07ece96f8229c81fc81ad76305d89c663723e46a82158",
+  "run_study_module": "c78f0250063fafb51d0f6b5a27806112cd978ee38aa4f25f07ea38f3db18a933",
+  "tighten_module": "d6721490650b5cf72b920c0aee0635278aa766dd64c1d6c9abedabb950db0738"
+ },
+ "status": "EXPLORATORY_SPENT_JAN_AUG_NOT_EVIDENCE",
+ "tighten": {
+  "buffers_bps": [
+   10,
+   15,
+   20
+  ],
+  "cells": [
+   "T10_15_20_K5_TH7",
+   "D10_20_K3_TH7",
+   "T10_20_30_K3_TH7"
+  ],
+  "warning_cell": {
+   "k": 1,
+   "th": 0.05,
+   "windows": [
+    10
+   ]
+  }
+ },
+ "zero_fee_screen": {
+  "alpha0_def": "timing_alpha_total + 2.6*trades (matched benchmark B is fee-free)",
+  "applies_to": "ladder computed for ALL rows; zf shortlists restricted to eligible_roles",
+  "ladder_bps": [
+   0,
+   1,
+   2,
+   3
+  ],
+  "pass_requires": "alpha0>0 AND net@2bps>0 AND ex_best_day_gross@2bps>0 AND ex_best_trade_gross@2bps>0"
+ }
+}
