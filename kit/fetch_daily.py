@@ -29,9 +29,7 @@ def fetch_day_klines(day, feed, raw_dir, cfg):
     tag = "%s_%s" % (vis.replace("/", "_"), sym)
     zpath = os.path.join(raw_dir, "%s_%s" % (tag, name))
     cpath = zpath + ".CHECKSUM"
-    if not os.path.exists(cpath):
-        open(cpath, "wb").write(FV.http_get(url + ".CHECKSUM"))
-    want = open(cpath, encoding="utf-8").read().split()[0].strip().lower()
+    want = FV.read_checksum(cpath, url)
     if not os.path.exists(zpath) or hashlib.sha256(open(zpath, "rb").read()).hexdigest() != want:
         data = FV.http_get(url)
         got = hashlib.sha256(data).hexdigest()
@@ -39,8 +37,13 @@ def fetch_day_klines(day, feed, raw_dir, cfg):
             raise RuntimeError("CHECKSUM MISMATCH %s: %s != %s" % (url, got, want))
         open(zpath, "wb").write(data)
     with zipfile.ZipFile(zpath) as z:
-        with z.open(z.namelist()[0]) as f:
-            buf = io.BytesIO(f.read())
+        names = z.namelist()
+        if names:
+            with z.open(names[0]) as f:
+                buf = io.BytesIO(f.read())
+    if not names:
+        os.remove(zpath)
+        raise RuntimeError("empty daily zip %s (removed; retry next cycle)" % name)
     kl = P.read_klines(buf)
     return kl, dict(url=url, sha256=want, bytes=os.path.getsize(zpath))
 

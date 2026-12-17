@@ -21,6 +21,27 @@ def http_get(url, timeout=120):
         return r.read()
 
 
+def read_checksum(cpath, url):
+    """Fetch + cache the published CHECKSUM. NEVER leaves an empty/partial cache:
+    a 404 (T+1 publication lag) must not poison later retries. An empty cached
+    file (legacy bug) is removed and re-fetched. Returns the lowercase sha256."""
+    if os.path.exists(cpath):
+        if os.path.getsize(cpath) > 0:
+            parts = open(cpath, encoding="utf-8").read().split()
+            if parts:
+                return parts[0].strip().lower()
+        os.remove(cpath)                      # stale empty cache -> refetch
+    data = http_get(url + ".CHECKSUM")        # raises HTTPError 404 if unpublished
+    parts = data.decode("utf-8", "replace").split()
+    if not parts:
+        raise RuntimeError("CHECKSUM empty at %s (not published yet?)" % url)
+    tmp = cpath + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+    os.replace(tmp, cpath)                    # atomic: only a VALID checksum is cached
+    return parts[0].strip().lower()
+
+
 def month_range(a, b):
     y, m = int(a[:4]), int(a[5:7]); Y, M = int(b[:4]), int(b[5:7])
     out = []
@@ -47,9 +68,7 @@ def fetch_month(ym, feed, raw_dir):
     tag = "%s_%s" % (vis.replace("/", "_"), sym)
     zpath = os.path.join(raw_dir, "%s_%s" % (tag, name))
     csum_path = zpath + ".CHECKSUM"
-    if not os.path.exists(csum_path):
-        open(csum_path, "wb").write(http_get(url + ".CHECKSUM"))
-    want = open(csum_path, encoding="utf-8").read().split()[0].strip().lower()
+    want = read_checksum(csum_path, url)
     if not os.path.exists(zpath) or hashlib.sha256(open(zpath, "rb").read()).hexdigest() != want:
         data = http_get(url)
         got = hashlib.sha256(data).hexdigest()
@@ -57,9 +76,13 @@ def fetch_month(ym, feed, raw_dir):
             raise RuntimeError("CHECKSUM MISMATCH %s: %s != %s" % (url, got, want))
         open(zpath, "wb").write(data)
     with zipfile.ZipFile(zpath) as z:
-        inner = z.namelist()[0]
-        with z.open(inner) as f:
-            buf = io.BytesIO(f.read())
+        names = z.namelist()
+        if names:
+            with z.open(names[0]) as f:
+                buf = io.BytesIO(f.read())
+    if not names:
+        os.remove(zpath)
+        raise RuntimeError("empty zip %s (removed; retry next cycle)" % name)
     kl = P.read_klines(buf)
     return kl, dict(url=url, sha256=want, bytes=os.path.getsize(zpath), timestamp_unit=kl.attrs["timestamp_unit"])
 
