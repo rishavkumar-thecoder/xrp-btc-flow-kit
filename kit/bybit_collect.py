@@ -100,7 +100,10 @@ def sniff_columns(header):
             if c in low:
                 return low.index(c)
         raise RuntimeError("SCHEMA: missing %s column in header %r" % (name, header))
-    return dict(time=find(TIME_COLS, "time"), symbol=find(["symbol"], "symbol"),
+    # Spot archives carry NO symbol column (observed: id,timestamp,price,volume,side).
+    # Symbol authority = hash-locked URL; G6 REST full-coverage xcheck is the integrity gate.
+    return dict(time=find(TIME_COLS, "time"),
+                symbol=(low.index("symbol") if "symbol" in low else None),
                 side=find(["side"], "side"), qty=find(QTY_COLS, "qty"),
                 price=find(["price"], "price"),
                 notional=(low.index("foreignnotional") if "foreignnotional" in low else None),
@@ -121,9 +124,10 @@ def to_ms(vals):
 
 def norm_chunk(df, cols, symbol, lo_ms, hi_ms):
     t_ms = to_ms(df.iloc[:, cols["time"]].to_numpy())
-    sym = df.iloc[:, cols["symbol"]].astype(str).str.strip()
-    if not (sym == symbol).all():
-        raise RuntimeError("SCHEMA: foreign symbol rows (want %s, saw %s)" % (symbol, sorted(sym.unique())[:5]))
+    if cols["symbol"] is not None:
+        sym = df.iloc[:, cols["symbol"]].astype(str).str.strip()
+        if not (sym == symbol).all():
+            raise RuntimeError("SCHEMA: foreign symbol rows (want %s, saw %s)" % (symbol, sorted(sym.unique())[:5]))
     side = df.iloc[:, cols["side"]].astype(str).str.strip().str.lower()
     if not side.isin(["buy", "sell"]).all():
         raise RuntimeError("SCHEMA: bad side values %s" % sorted(side.unique())[:5])

@@ -49,6 +49,9 @@ assert c["time"] == 0 and c["side"] == 2 and c["qty"] == 3 and c["price"] == 4 a
 sp = ["id", "symbol", "price", "qty", "side", "time"]
 c2 = BC.sniff_columns(sp)
 assert c2["time"] == 5 and c2["qty"] == 3 and c2["notional"] is None
+# exact observed Bybit spot layout (probe run 50178552335): NO symbol column
+c3 = BC.sniff_columns(["id", "timestamp", "price", "volume", "side"])
+assert c3["symbol"] is None and c3["time"] == 1 and c3["price"] == 2 and c3["qty"] == 3 and c3["side"] == 4
 raises(lambda: BC.sniff_columns(["a", "b", "c"]), "missing")
 ok("header_sniff_layouts")
 
@@ -134,6 +137,13 @@ raises(lambda: BC.norm_chunk(mk(side="Unknown"), cols, "XRPUSDT", LO, HI), "side
 raises(lambda: BC.norm_chunk(mk(sym="ETHUSDT"), cols, "XRPUSDT", LO, HI), "symbol")
 raises(lambda: BC.norm_chunk(mk(size=0.0), cols, "XRPUSDT", LO, HI), "qty")
 raises(lambda: BC.norm_chunk(mk(ts=(LO - 5000) / 1e3), cols, "XRPUSDT", LO, HI), "WINDOW")
+# symbol-less spot layout: symbol check skipped (URL hash-lock + G6 REST are the authority)
+hdr_ns = ["id", "timestamp", "price", "volume", "side"]
+cols_ns = BC.sniff_columns(hdr_ns)
+df_ns = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 1.0, "Buy"]], columns=hdr_ns)
+BC.norm_chunk(df_ns, cols_ns, "XRPUSDT", LO, HI)
+df_bad = pd.DataFrame([[1, (LO + 1000) / 1e3, 2.0, 1.0, "Neutral"]], columns=hdr_ns)
+raises(lambda: BC.norm_chunk(df_bad, cols_ns, "XRPUSDT", LO, HI), "side")
 ok("row_validation_fail_closed")
 
 # T10 notional cross-check gate via synthetic gz (stream_zip end-to-end)
