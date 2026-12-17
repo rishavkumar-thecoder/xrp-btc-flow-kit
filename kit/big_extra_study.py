@@ -117,14 +117,14 @@ def pack_exit_variant(rid,x,kind):
           net50_total=float(x["net50_total"]),timing_alpha_total=float(x["close_to_close_timing_alpha_proxy"]),
           worst_day_net13=float(x["worst_day_net13"]),worst_day_net50=float(x["worst_day_net50"]),
           ex_best_day_net13=float(x["ex_best_day_net13"]),ex_best_trade_net13=float(x["ex_best_trade_net13"]),
-          top_trade_share_of_total_gross=float(x["top_trade_share"]),
+          top_trade_share_of_total_gross=(float(x["top_trade_share"]) if x.get("top_trade_share") is not None else None),
           cumulative_net13_max_drawdown_bps=float(x["dd_net13_bps"]),
           win_rate_gross=float(x.get("win_rate_gross",0.0)),
           win_rate_net13=round(sum(v[6] for v in daily.values())/n,4) if n else 0.0,
           stops_total=int(x.get("hard_stop_exits",0))+int(x.get("dynamic_stop_exits",x.get("break_even_exits",0))),
           days_net13_positive=sum(1 for v in daily.values() if v[2]>0),
           days_net50_positive=sum(1 for v in daily.values() if v[3]>0),
-          top_day_share_of_total_gross=float(x.get("top_day_share",0.0)))
+          top_day_share_of_total_gross=(float(x["top_day_share"]) if x.get("top_day_share") is not None else None))
  return dict(id=rid,params=dict(cell=x["cell"],variant=x["variant"],family=x["family"],kind=kind),
              role=kind,daily=daily,scalars=scalars,agg=agg)
 
@@ -141,8 +141,13 @@ def check_aug_row(rid,packed,fixture,kind):
       "dd_net13_bps":"cumulative_net13_max_drawdown_bps","top_trade_share":"top_trade_share_of_total_gross"}
   for k,v in want["agg"].items():
    kk=mp.get(k,k)
-   if kk in packed["agg"] and abs(float(packed["agg"][kk])-float(v))>0.011:
-    raise RuntimeError("AUG REPRO %s %s %s mismatch %r != %r"%(kind,rid,k,packed["agg"][kk],v))
+   if kk in packed["agg"]:
+    got=packed["agg"][kk]
+    if got is None or v is None:
+     if got is not v:
+      raise RuntimeError("AUG REPRO %s %s %s null mismatch %r != %r"%(kind,rid,k,got,v))
+    elif abs(float(got)-float(v))>0.011:
+     raise RuntimeError("AUG REPRO %s %s %s mismatch %r != %r"%(kind,rid,k,got,v))
   got=packed["daily"]
   alpha_sum=0.0
   for old in want["daily"]:

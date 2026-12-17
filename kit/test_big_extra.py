@@ -74,6 +74,16 @@ p=X.pack_exit_variant("x__y",sample,"r5")
 assert p["daily"]["2026-08-01"]==[1,10.0,7.4,0.0,3.0,0,1]
 assert abs(p["scalars"]["max_trade_gross"]-10.0)<1e-9
 ok("T6_exit_packing_daily_alpha_and_concentration")
+# T9 R4/R5 variants can legitimately have undefined concentration ratios if gross<=0.
+sample["top_trade_share"]=None; sample["top_day_share"]=None
+pn=X.pack_exit_variant("x__null",sample,"r4")
+assert pn["agg"]["top_trade_share_of_total_gross"] is None
+assert pn["agg"]["top_day_share_of_total_gross"] is None
+fxnull={"r4":{"x__null":{"agg":{"top_trade_share":None,
+    "close_to_close_timing_alpha_proxy":3.0},
+    "daily":[dict(day="2026-08-01",trades=1,gross=10.0,net13=7.4,net50=0.0)]}}}
+X.check_aug_row("x__null",pn,fxnull,"r4")
+ok("T9_null_concentration_fixture_handling")
 # Pooled metric sanity and fee-sensitivity path.
 dm={"2026-01":{"2026-01-01":[1,10.0,7.4,0.0,3.0,0,1]}}
 sm={"2026-01":{"max_trade_gross":10.0}}
