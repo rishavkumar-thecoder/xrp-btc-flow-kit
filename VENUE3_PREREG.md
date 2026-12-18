@@ -424,3 +424,41 @@ accepted *with disclosure*, deferred collection proven) and **24/24** driver sel
 
 **Unchanged:** scope, allowlist, engine sha, census-pinned candle anchors, trade hash-locking,
 1440-minute grid, ctVal declaration, HF isolation, zero strategy tests, UNSPENT rule.
+
+---
+
+## Amendment A9 — coverage gate made precise (false positive removed)
+
+**Trigger.** Probe#9 (run **50268774748**, seal `213fb19`) got BTC perp and XRP perp **past**
+the A8 policy on 2026-01-13 and then stopped at a *different* gate:
+
+```
+CANDLE COVERAGE XRP_spot@2026-01-13: 1 official minutes with zero reconstructed trades
+```
+
+**Evidence (diagnostic run 50269194443, seal `1777563`, XRP_spot 2026-01-13):**
+
+| Fact | Value |
+|---|---|
+| Zero-trade minute | `2026-01-13T04:50:00Z` (exactly one) |
+| Official candle at that minute | `vol = 0.0`, `vol_quote = 0.0`, `o = h = l = c = 2.0519` |
+| Our reconstruction at that minute | zero trades, OHLC = previous close (identical fill) |
+| Other 1439 minutes | **0 deviating**, max rel **2.22e-16** |
+| Day totals | official == tape **exactly** (`total_rel_diff = 0.0` for volume and turnover) |
+| Duplicate trade_ids | 0 of 271,450 |
+
+⇒ **Both OKX publications agree the minute was empty.** The old check flagged *any* common
+minute with zero reconstructed trades, so a legitimately quiet minute in a thin instrument
+(XRP spot) was reported as an "invented" minute. That was a **false positive in our gate**.
+
+**Fix (precision, not relaxation):** the coverage gate now distinguishes
+* `gap` = official volume **> 0** while our tape has no trades → **still a hard failure**;
+* `empty_minutes_both` = official volume **== 0** and our tape empty → legitimate, counted and
+  reported, never fatal.
+
+Two new offline tests prove both directions (real 04:50Z signature accepted with
+`empty_minutes_both == 1`; an official-traded minute missing from the tape still raises
+`CANDLE COVERAGE`). Suite: **49/49**.
+
+**Nothing else changed:** A8 aggregate bounds, price exactness, median exactness, census
+pinning, hash-locking, scope, allowlist, engine sha, HF isolation, UNSPENT rule.

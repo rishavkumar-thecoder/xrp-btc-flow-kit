@@ -571,6 +571,34 @@ def t_a7_price_exception_never_allowed():
     raises(lambda: OC.candle_compare(CFG, df, bad, um, "a7-price"), "CANDLE PRICE")
 
 
+def _extra_empty_minute(traded):
+    """Append an official candle row for a minute where our tape has NO trades."""
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    ts = LO + NMIN * 60000
+    last = float(PART["close"].iloc[-1])
+    row = pd.DataFrame({"o": [last], "h": [last], "l": [last], "c": [last],
+                        "vol": [10.0 if traded else 0.0],
+                        "volCcy": [0.1 if traded else 0.0],
+                        "volCcyQuote": [10.0 if traded else 0.0]}, index=[ts])
+    return um, df, pd.concat([CAND, row]).sort_index()
+
+
+def t_a9_empty_minute_both_sides_ok():
+    """REAL XRP_spot 2026-01-13T04:50Z: official vol=0, o=h=l=c=prev close, tape empty too."""
+    um, df, cand = _extra_empty_minute(traded=False)
+    cs = OC.candle_compare(CFG, df, cand, um, "a9-empty")
+    assert cs["empty_minutes_both"] == 1
+    assert cs["n_dev_volume"] == 0 and cs["n_dev_turnover"] == 0
+    assert cs["max_price_rel"] == 0.0
+
+
+def t_a9_tape_gap_rejected():
+    """Official traded a minute our tape does not have -> still a hard failure."""
+    um, df, cand = _extra_empty_minute(traded=True)
+    raises(lambda: OC.candle_compare(CFG, df, cand, um, "a9-gap"), "CANDLE COVERAGE")
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

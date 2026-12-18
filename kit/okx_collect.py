@@ -760,13 +760,18 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
         nz = int((o.loc[missing, "trade_count"].to_numpy() > 0).sum())
         if nz:
             raise RuntimeError("CANDLE COVERAGE %s: %d minutes absent from official file but we traded them" % (tag, nz))
-    invented = int((a["trade_count"].to_numpy() == 0).sum())
-    if invented:
-        raise RuntimeError("CANDLE COVERAGE %s: %d official minutes with zero reconstructed trades" % (tag, invented))
+    z = a["trade_count"].to_numpy() == 0
+    ov = b[mapping["base_col"]].to_numpy(dtype="float64")
+    gap = int((z & (ov > 0)).sum())
+    empty_both = int((z & (ov <= 0)).sum())
+    if gap:
+        raise RuntimeError("CANDLE COVERAGE %s: %d official minutes traded but our tape has none"
+                           % (tag, gap))
     return dict(minutes=int(len(common)), absent_minutes=int(len(missing)),
                 max_price_rel=mp, max_volume_rel=mv, max_turnover_rel=mt,
                 n_dev_volume=ndv, n_dev_turnover=ndt, exceptions=exc_all,
-                day_total_volume_rel=dtv, day_total_turnover_rel=dtt)
+                day_total_volume_rel=dtv, day_total_turnover_rel=dtt,
+                empty_minutes_both=empty_both)
 
 
 # --------------------------------------------------------------------------------------
