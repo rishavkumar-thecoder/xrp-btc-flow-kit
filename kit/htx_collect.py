@@ -114,6 +114,11 @@ def _parse_trades_zip(zp, market, mlo, mhi, row_base):
         df = pd.read_csv(zf.open(nm), header=None, low_memory=False)
     if len(df) == 0:
         return None, 0, 0
+    # HTX added a header row (e.g. 'Trade Time', ...) starting in 2026-03
+    if not str(df.iloc[0, 1]).strip().replace(".", "").isdigit():
+        df = df.iloc[1:].reset_index(drop=True)
+        if len(df) == 0:
+            return None, 0, 0
     if market == "spot":
         if df.shape[1] != 5:
             raise RuntimeError(f"G4 LAYOUT spot expected 5 cols, got {df.shape[1]}")
@@ -173,6 +178,8 @@ def _parse_kline_zip(zp, mlo, mhi):
         df = pd.read_csv(zf.open(nm), header=None, low_memory=False)
     if df.shape[1] < 7:
         raise RuntimeError(f"G4 LAYOUT kline expected >=7 cols, got {df.shape[1]} head={head}")
+    if len(df) > 0 and not str(df.iloc[0, 0]).strip().replace(".", "").isdigit():
+        df = df.iloc[1:].reset_index(drop=True)
     t = _to_ms(pd.to_numeric(df.iloc[:, 0]).to_numpy())
     o = pd.to_numeric(df.iloc[:, 1]).to_numpy(dtype="float64")
     c = pd.to_numeric(df.iloc[:, 2]).to_numpy(dtype="float64")
@@ -358,7 +365,10 @@ def main():
             t_stat = float(r * np.sqrt(max(n_m - 2, 1) / max(1.0 - r * r, 1e-12)))
             rep["side_confirm"][fk] = dict(corr_vs_binance=r, n_minutes=n_m, t_stat=t_stat)
             signs[fk] = (1 if r >= 0 else -1)
-            if abs(r) < 0.05 or abs(t_stat) < 10.0:
+            # Match Gate.io 31ac8da rule: thin XRP_spot allows |r|>=0.015 & |t|>=4.0 while keeping strict sign lock
+            min_r = 0.015 if fk == "XRP_spot" else 0.05
+            min_t = 4.0 if fk == "XRP_spot" else 10.0
+            if abs(r) < min_r or abs(t_stat) < min_t:
                 raise RuntimeError(f"G4b SIDE CONFIRM LOW CORR on {fk}: r={r:.4f} t={t_stat:.1f}")
         if len(set(signs.values())) != 1:
             raise RuntimeError(f"G4b SIDE SIGN DISAGREEMENT: {signs}")
