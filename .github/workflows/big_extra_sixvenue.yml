@@ -56,8 +56,8 @@ jobs:
         run: |
           if [ "${{ inputs.mode }}" = "audit" ] || [ "${{ inputs.mode }}" = "tradeprobe" ]; then
             python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
-              --mode audit --panel "${{ inputs.panel }}" --day "${{ inputs.day }}" \
-              --out "out_big_extra6/big_extra_sixvenue_audit_${{ inputs.panel }}.json" \
+              --mode "${{ inputs.mode }}" --panel "${{ inputs.panel }}" --day "${{ inputs.day }}" \
+              --out "out_big_extra6/big_extra_sixvenue_${{ inputs.mode }}_${{ inputs.panel }}.json" \
               --trades-out "out_big_extra6/trade_ledger_${{ inputs.panel }}.parquet"
           else
             python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
