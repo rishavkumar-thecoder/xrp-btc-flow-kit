@@ -353,6 +353,20 @@ def assert_sealed_inputs(engine, grid_path, fixtures_path, none_grid, r4_grid, r
     return cfg, grid, ng, rg4, rg5
 
 
+def pack_exit_variant_available(rid, result, kind):
+    """Pack fixed-entry result safely when a configuration produced zero trades.
+    The frozen packer converts win_rate_gross with float(); the source summaries
+    intentionally use None for an empty trade set. A no-trade row has a 0.0 rate
+    (with trades=0), which is neutral and does not alter any PnL or trade metric.
+    """
+    safe = dict(result)
+    if safe.get("win_rate_gross") is None:
+        if int(safe.get("trades", 0)) != 0:
+            raise RuntimeError("win_rate_gross is None for a non-empty trade set: " + rid)
+        safe["win_rate_gross"] = 0.0
+    return BE.pack_exit_variant(rid, safe, kind)
+
+
 def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None):
     started = time.time()
     rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n)
@@ -368,7 +382,7 @@ def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=No
                 raise RuntimeError("R4 baseline fixture mismatch %s %r" % (cell["id"], diff))
         for x in variants:
             rid = x["cell"] + "__" + x["variant"]
-            rows[rid] = BE.pack_exit_variant(rid, x, "r4")
+            rows[rid] = pack_exit_variant_available(rid, x, "r4")
         if i % 5 == 0:
             print("R4 cells %d/20 complete" % i, flush=True)
 
@@ -381,7 +395,7 @@ def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=No
                 raise RuntimeError("R5 baseline fixture mismatch %s %r" % (cell["id"], diff))
         for x in variants:
             rid = x["cell"] + "__" + x["variant"]
-            rows[rid] = BE.pack_exit_variant(rid, x, "r5")
+            rows[rid] = pack_exit_variant_available(rid, x, "r5")
         print("R5 cells %d/2 complete" % i, flush=True)
 
     if len(rows) != 306:
@@ -527,6 +541,8 @@ def main():
             raise RuntimeError("invalid panel length " + day)
     source_coverage = summarize_source_coverage(panels, days)
 
+    for day, d in panels.items():
+        print("FEED CONTRIBUTORS", day, d["source_count_by_feed"], flush=True)
     started = time.time()
     rows, eq, compute_s = compute_306(
         SG.load_engine(a.engine, cfg), panels, days, cfg, big_grid, ng, rg4, rg5, lo, n,
