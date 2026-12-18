@@ -970,15 +970,204 @@ def run(root, month=None, probe=None, cfg=None):
     return rep
 
 
+# --------------------------------------------------------------------------------------
+# A6: DIAGNOSTIC-ONLY mode. No gate is relaxed, no parquet is written, no HF push.
+# Purpose: explain a fail-closed UNIT DRIFT / candle mismatch with per-minute evidence.
+# --------------------------------------------------------------------------------------
+def diag_compare(ours, off, alt=None, edge_lo=None, edge_hi=None, tol=1e-9, top=25):
+    """Pure comparison of reconstructed minute aggregates vs the official publication.
+
+    ours/off: DataFrames indexed by minute-open ms with columns vol, quote (ours also trades).
+    alt: optional alternative reconstruction (e.g. regular prints only) for the same minutes.
+    Returns counts, direction, worst minutes, adjacent-offsetting analysis.
+    """
+    j = ours.join(off, rsuffix="_off", how="inner")
+    res = {"minutes": int(len(j)), "roles": {}}
+    dev_idx = {}
+    for role in ("vol", "quote"):
+        a = j[role].to_numpy(dtype="float64")
+        b = j[role + "_off"].to_numpy(dtype="float64")
+        ok = a > 0
+        r = np.where(ok, b / np.where(ok, a, 1.0), np.nan)
+        dev = ok & (np.abs(r - 1.0) > tol)
+        dev_idx[role] = set(j.index[dev].tolist())
+        res["roles"][role] = dict(
+            minutes=int(ok.sum()), deviating=int(dev.sum()),
+            max_abs_rel=(float(np.nanmax(np.abs(r - 1.0))) if ok.any() else None),
+            ours_gt_official=int((dev & (a > b)).sum()),
+            ours_lt_official=int((dev & (a < b)).sum()),
+            sum_ours=float(a.sum()), sum_official=float(b.sum()),
+            total_rel_diff=float((b.sum() - a.sum()) / a.sum()) if a.sum() > 0 else None)
+    both = dev_idx["vol"] & dev_idx["quote"]
+    res["deviating_vol_and_quote"] = len(both)
+    res["deviating_vol_only"] = len(dev_idx["vol"] - dev_idx["quote"])
+    res["deviating_quote_only"] = len(dev_idx["quote"] - dev_idx["vol"])
+    pairs = []
+    for ts in sorted(dev_idx["vol"]):
+        nxt = ts + 60000
+        if nxt in dev_idx["vol"]:
+            d1 = float(j.loc[ts, "vol_off"] - j.loc[ts, "vol"])
+            d2 = float(j.loc[nxt, "vol_off"] - j.loc[nxt, "vol"])
+            scale = max(abs(d1), abs(d2), 1e-12)
+            if abs(d1 + d2) / scale < 1e-6:
+                pairs.append(dict(ts_ms=int(ts), next_ts_ms=int(nxt), delta=d1, next_delta=d2))
+    res["adjacent_offsetting_pairs"] = pairs[:top]
+    res["n_adjacent_offsetting_pairs"] = len(pairs)
+    if alt is not None:
+        ja = alt.join(off, rsuffix="_off", how="inner")
+        altres = {}
+        for role in ("vol", "quote"):
+            a = ja[role].to_numpy(dtype="float64")
+            b = ja[role + "_off"].to_numpy(dtype="float64")
+            ok = a > 0
+            r = np.where(ok, b / np.where(ok, a, 1.0), np.nan)
+            altres[role] = dict(deviating=int((ok & (np.abs(r - 1.0) > tol)).sum()),
+                                max_abs_rel=(float(np.nanmax(np.abs(r - 1.0))) if ok.any() else None))
+        res["alternative_reconstruction"] = altres
+    rank = sorted(dev_idx["vol"] | dev_idx["quote"],
+                  key=lambda t: -abs(float(j.loc[t, "vol_off"]) / max(float(j.loc[t, "vol"]), 1e-12) - 1.0))
+    recs = []
+    for ts in rank[:top]:
+        row = j.loc[ts]
+        rec = dict(ts_ms=int(ts),
+                   iso=datetime.datetime.fromtimestamp(ts / 1000, datetime.timezone.utc).isoformat(),
+                   trades=int(row.get("trades", 0)),
+                   ours_vol=float(row["vol"]), official_vol=float(row["vol_off"]),
+                   delta_vol=float(row["vol_off"] - row["vol"]),
+                   ours_quote=float(row["quote"]), official_quote=float(row["quote_off"]),
+                   delta_quote=float(row["quote_off"] - row["quote"]))
+        rec["ratio_vol"] = rec["official_vol"] / rec["ours_vol"] if rec["ours_vol"] > 0 else None
+        if edge_lo is not None:
+            rec["qty_first_second"] = float(edge_lo.get(ts, 0.0))
+            rec["qty_last_second"] = float(edge_hi.get(ts, 0.0))
+        nxt = ts + 60000
+        if nxt in j.index:
+            rec["next_delta_vol"] = float(j.loc[nxt, "vol_off"] - j.loc[nxt, "vol"])
+        recs.append(rec)
+    res["worst_minutes"] = recs
+    return res
+
+
+def diag_run(root, day, feedkey, cfg=None):
+    """Diagnostic-only: fetch one feed's two publication days and explain any mismatch."""
+    cfg = cfg or load_cfg()
+    SG.assert_day(day, None, cfg)
+    os.makedirs(root, exist_ok=True)
+    raw = os.path.join(root, "raw"); os.makedirs(raw, exist_ok=True)
+    feed = next(f for f in cfg["feeds"] if "%s_%s" % (f["asset"], f["market"]) == feedkey)
+    sizes, boundary = load_sizes(cfg), load_boundary(cfg)
+    pub_days = [day, next_day(day)]
+    rep = dict(diagnostic_only=True, lane=cfg["lane"], day=day, feed=feedkey,
+               publication_days=pub_days, sources=[], zero_strategy_tests=True)
+    rpath = os.path.join(root, "okx_diag_report.json")
+    try:
+        cframes = []
+        for pd_ in pub_days:
+            url = cfg["candles_url"].format(ymd=pd_.replace("-", ""), inst=feed["inst"], day=pd_)
+            dest = os.path.join(raw, os.path.basename(url))
+            st = fetch(url, dest, cfg, expect=size_for(sizes, boundary, feedkey, "candlesticks", pd_), pin=True)
+            cs = {}
+            cf = read_candles(dest, pd_, cs)
+            st.update(feed=feedkey, pub="candlesticks", day=pd_, candle_rows=int(len(cf)),
+                      candle_dup_index=int(cf.index.duplicated().sum()), stats=cs)
+            cframes.append(cf)
+            os.remove(dest)
+            rep["sources"].append(st)
+        cand_all = pd.concat(cframes).sort_index()
+        cand = utc_day_slice(cand_all, day)
+        part = part0 = None
+        src_tot, ids, edge_lo, edge_hi = {}, [], {}, {}
+        for pd_ in pub_days:
+            url = cfg["trades_url"].format(ymd=pd_.replace("-", ""), inst=feed["inst"], day=pd_)
+            dest = os.path.join(raw, os.path.basename(url))
+            st = fetch(url, dest, cfg, expect=size_for(sizes, boundary, feedkey, "trades", pd_), pin=False)
+            stats = {"feed": feedkey, "day": pd_}
+            lo, hi = pub_bounds_ms(pd_)
+            part = merge_parts(part, stream_trades(dest, lo, hi, cfg, stats, cand_all, pd_))
+            lay = stats["layout"]
+            base = 0
+            with zipfile.ZipFile(dest) as z, z.open(zip_one(dest)) as f:
+                reader = pd.read_csv(f, header=0 if stats["has_header"] else None,
+                                     chunksize=int(cfg["chunk_rows"]))
+                for ch in reader:
+                    t_ms, is_buy, qty, px, _ = norm_chunk(ch, lay, lo, hi)
+                    names = [str(c).strip().lower() for c in ch.columns]
+                    si = names.index("source") if "source" in names else None
+                    ti = names.index("trade_id") if "trade_id" in names else None
+                    if ti is not None:
+                        ids.append(pd.to_numeric(ch.iloc[:, ti], errors="coerce").to_numpy(dtype="float64"))
+                    if si is not None:
+                        sv = ch.iloc[:, si].astype(str).str.strip()
+                        for v in sv.unique():
+                            m = (sv == v).to_numpy()
+                            d = src_tot.setdefault(v, dict(rows=0, qty=0.0, notional=0.0))
+                            d["rows"] += int(m.sum()); d["qty"] += float(qty[m].sum())
+                            d["notional"] += float((qty[m] * px[m]).sum())
+                        keep = (sv == "0").to_numpy()
+                        if keep.any():
+                            part0 = merge_parts(part0, agg_part(t_ms[keep], is_buy[keep], qty[keep],
+                                                                px[keep], base))
+                    minute = (t_ms // 60000) * 60000
+                    frac = t_ms - minute
+                    for mask, acc in ((frac < 1000, edge_lo), (frac >= 59000, edge_hi)):
+                        if mask.any():
+                            s = pd.Series(qty[mask]).groupby(minute[mask]).sum()
+                            for k, v in s.items():
+                                acc[int(k)] = acc.get(int(k), 0.0) + float(v)
+                    base += len(ch)
+            os.remove(dest)
+            st.update(stats); st.update(feed=feedkey, pub="trades", day=pd_)
+            st.pop("cfg_price_min", None); st.pop("cfg_price_runnerup_max", None)
+            rep["sources"].append(st)
+        lo, hi = day_bounds_ms(day)
+        grid = np.arange(lo, hi, 60000, dtype="int64")
+        qcol = "vol_quote" if "vol_quote" in cand.columns else "vol_ccy"
+        ours = part.reindex(grid).fillna(0.0)[["vol", "quote", "n"]].rename(columns={"n": "trades"})
+        off = cand.reindex(grid)[["vol", qcol]].rename(columns={qcol: "quote"})
+        alt = None
+        if part0 is not None:
+            alt = part0.reindex(grid).fillna(0.0)[["vol", "quote"]]
+        rep["source_breakdown"] = src_tot
+        if ids:
+            allids = np.concatenate(ids)
+            uniq, cnt = np.unique(allids, return_counts=True)
+            rep["trade_id_duplicates"] = dict(rows=int(len(allids)), unique=int(len(uniq)),
+                                              duplicated_ids=int((cnt > 1).sum()),
+                                              rows_in_duplicated_ids=int(cnt[cnt > 1].sum()))
+        rep["comparison"] = diag_compare(ours, off, alt, edge_lo, edge_hi)
+        rep["ok"] = True
+        print("DIAG DONE %s %s | vol dev=%d quote dev=%d" % (
+            feedkey, day, rep["comparison"]["roles"]["vol"]["deviating"],
+            rep["comparison"]["roles"]["quote"]["deviating"]), flush=True)
+    except Exception as e:
+        import traceback
+        rep["ok"] = False
+        rep["error"] = "%s: %s" % (type(e).__name__, e)
+        rep["traceback"] = traceback.format_exc()[-4000:]
+        print("DIAG FAILED: %s" % rep["error"], flush=True)
+        raise
+    finally:
+        with open(rpath, "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, indent=1, sort_keys=True, default=str)
+        print("DIAG REPORT -> %s" % rpath, flush=True)
+    return rep
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", required=True)
     ap.add_argument("--month", default=None)
     ap.add_argument("--probe", default=None, help="YYYY-MM-DD single-day probe (no HF push)")
+    ap.add_argument("--diag-day", default=None, help="A6 diagnostic-only day (no parquet, no HF push)")
+    ap.add_argument("--diag-feed", default="BTC_perpetual")
     ap.add_argument("--config", default=OX_CFG_PATH)
     a = ap.parse_args()
     cfg = load_cfg(a.config)
-    if a.probe:
+    if a.diag_day:
+        if a.diag_day[:7] not in cfg["months"]:
+            raise SystemExit("diag day outside lane scope")
+        diag_run(a.root, a.diag_day, a.diag_feed, cfg=cfg)
+    elif a.probe:
         if a.probe[:7] not in cfg["months"]:
             raise SystemExit("probe day outside lane scope")
         run(a.root, probe=a.probe, cfg=cfg)

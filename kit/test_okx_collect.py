@@ -399,6 +399,80 @@ def t_engine_and_sizes():
             assert all(int(v) > 0 for v in per_day.values())
 
 
+def _diag_frames(n=40, vol=100.0, px=50000.0):
+    idx = np.arange(1767542400000, 1767542400000 + n * 60000, 60000, dtype="int64")
+    ours = pd.DataFrame({"vol": vol, "quote": vol * px, "trades": 10}, index=idx)
+    off = pd.DataFrame({"vol": vol, "quote": vol * px}, index=idx)
+    return ours, off
+
+
+def t_diag_exact_match():
+    ours, off = _diag_frames()
+    r = OC.diag_compare(ours, off)
+    assert r["roles"]["vol"]["deviating"] == 0 and r["roles"]["quote"]["deviating"] == 0
+    assert r["roles"]["vol"]["max_abs_rel"] < 1e-12
+    assert r["worst_minutes"] == [] and r["n_adjacent_offsetting_pairs"] == 0
+
+
+def t_diag_detects_extra_print():
+    ours, off = _diag_frames()
+    ts = ours.index[7]
+    extra = 7.54749368800105  # percent-style excess, mirrors the real 2026-01-13 signature
+    ours.loc[ts, "vol"] = ours.loc[ts, "vol"] * (1.0 + extra / 100.0)
+    ours.loc[ts, "quote"] = ours.loc[ts, "quote"] * (1.0 + extra / 100.0)
+    r = OC.diag_compare(ours, off)
+    assert r["roles"]["vol"]["deviating"] == 1 and r["roles"]["quote"]["deviating"] == 1
+    assert r["roles"]["vol"]["ours_gt_official"] == 1 and r["roles"]["vol"]["ours_lt_official"] == 0
+    assert r["deviating_vol_and_quote"] == 1
+    w = r["worst_minutes"][0]
+    assert w["ts_ms"] == int(ts) and w["delta_vol"] < 0 and w["delta_quote"] < 0
+    assert abs(w["ratio_vol"] - 1.0 / (1.0 + extra / 100.0)) < 1e-12
+
+
+def t_diag_adjacent_offsetting_pair():
+    ours, off = _diag_frames()
+    a, b = ours.index[10], ours.index[11]
+    ours.loc[a, "vol"] += 25.0
+    ours.loc[b, "vol"] -= 25.0
+    r = OC.diag_compare(ours, off)
+    assert r["roles"]["vol"]["deviating"] == 2
+    assert r["n_adjacent_offsetting_pairs"] == 1
+    p = r["adjacent_offsetting_pairs"][0]
+    assert p["ts_ms"] == int(a) and p["next_ts_ms"] == int(b)
+    assert abs(p["delta"] + p["next_delta"]) < 1e-9
+
+
+def t_diag_alternative_reconstruction():
+    ours, off = _diag_frames()
+    ts = ours.index[3]
+    ours.loc[ts, "vol"] *= 1.2
+    ours.loc[ts, "quote"] *= 1.2
+    alt = ours.copy()
+    alt.loc[ts, "vol"] = off.loc[ts, "vol"]
+    alt.loc[ts, "quote"] = off.loc[ts, "quote"]
+    r = OC.diag_compare(ours, off, alt=alt)
+    assert r["roles"]["vol"]["deviating"] == 1
+    assert r["alternative_reconstruction"]["vol"]["deviating"] == 0
+    assert r["alternative_reconstruction"]["quote"]["deviating"] == 0
+
+
+def t_diag_zero_volume_and_edges():
+    ours, off = _diag_frames()
+    z = ours.index[5]
+    ours.loc[z, "vol"] = 0.0
+    ours.loc[z, "quote"] = 0.0
+    off.loc[z, "vol"] = 0.0
+    off.loc[z, "quote"] = 0.0
+    elo = {int(ours.index[7]): 12.5}
+    ehi = {int(ours.index[7]): 3.5}
+    ours.loc[ours.index[7], "vol"] *= 1.1
+    r = OC.diag_compare(ours, off, edge_lo=elo, edge_hi=ehi)
+    assert r["roles"]["vol"]["minutes"] == 39  # the zero-volume minute is excluded, not counted as drift
+    assert r["roles"]["vol"]["deviating"] == 1
+    w = r["worst_minutes"][0]
+    assert w["qty_first_second"] == 12.5 and w["qty_last_second"] == 3.5
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

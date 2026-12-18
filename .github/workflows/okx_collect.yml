@@ -16,6 +16,14 @@ on:
         description: "YYYY-MM-DD single-day probe (no HF push); empty = full month"
         required: false
         default: ""
+      diag_day:
+        description: "A6 DIAGNOSTIC-ONLY day (no parquet, no HF push, no gate relaxed)"
+        required: false
+        default: ""
+      diag_feed:
+        description: "feed key for diag mode (BTC_spot|BTC_perpetual|XRP_spot|XRP_perpetual)"
+        required: false
+        default: "BTC_perpetual"
 
 permissions:
   contents: read
@@ -46,14 +54,16 @@ jobs:
 
       - name: Collect OX4 (probe or full month)
         run: |
-          if [ -n "${{ github.event.inputs.probe_day }}" ]; then
+          if [ -n "${{ github.event.inputs.diag_day }}" ]; then
+            python kit/okx_collect.py --root data_okx --diag-day "${{ github.event.inputs.diag_day }}" --diag-feed "${{ github.event.inputs.diag_feed }}"
+          elif [ -n "${{ github.event.inputs.probe_day }}" ]; then
             python kit/okx_collect.py --root data_okx --probe "${{ github.event.inputs.probe_day }}"
           else
             python kit/okx_collect.py --root data_okx --month "${{ github.event.inputs.month }}"
           fi
 
       - name: Push parquet to HF private dataset (isolated okx prefix, full mode only)
-        if: ${{ github.event.inputs.probe_day == '' }}
+        if: ${{ github.event.inputs.probe_day == '' && github.event.inputs.diag_day == '' }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
@@ -86,5 +96,6 @@ jobs:
           path: |
             data_okx/okx_collect_report.json
             data_okx/okx_probe_report.json
+            data_okx/okx_diag_report.json
           retention-days: 90
           if-no-files-found: warn

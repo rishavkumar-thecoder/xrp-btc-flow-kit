@@ -262,3 +262,53 @@ Binance Vision `LINEAGE_EXACT`.
 
 
 
+
+---
+
+## Amendment A6 — DIAGNOSTIC-ONLY mode (no gate relaxed, no data persisted)
+
+**Trigger (evidence, not speculation).** First scale attempt dispatched `2026-01`
+(run **50260511601**) which **FAILED fail-closed** at `assert_units`:
+
+```
+UNIT DRIFT BTC_perpetual 2026-01-13 contract: ratio=1.0 spread=0.0754749368800105 want=1.0
+```
+
+Triage (`okx_jan_triage_out.txt`, reports only) established:
+
+* **All 64 BTC-perpetual publication files matched the sealed census EXACTLY** — zero
+  byte drift. This is therefore **not** the A5 CDN/variance class.
+* Days `2026-01-01 … 2026-01-12` asserted clean (spread ≈ 2.2e-16).
+* `spread` is `max |official/ours / median − 1|`, i.e. the **worst single minute**.
+  Median exactly 1.0 ⇒ the overwhelming majority of minutes are machine-exact.
+* The sealed probe was re-run on that exact day (**probe#7, run 50261910874**, no code
+  change, no HF push). Its evidence shows the deviation in **both** volume and turnover:
+  `vol_spread = 0.075475`, `vol_ccy vol_spread = 0.075475`, `vol_quote quote_spread = 0.076060`.
+  ⇒ a **real trade-set difference on a few minutes**, not column rounding.
+* No HF push happened in either run (step 8 `skipped`); months `2026-02 … 2026-08`
+  were never dispatched; the driver stopped with **no auto-retry**.
+
+**What A6 adds (strictly additive, diagnostic only).**
+
+1. `okx_collect.py --diag-day D --diag-feed FK` → `diag_run()`: fetches only that feed's
+   two publication files (trades + candles, same pinned/hash-locked `fetch`), and reports
+   * per-role deviating-minute counts, direction (`ours > official` vs `ours < official`),
+     day-total relative difference, and the worst 25 minutes with ours/official/delta;
+   * **adjacent-offsetting pair** detection (a print assigned to the neighbouring minute);
+   * **`source` flag breakdown** (rows / qty / notional per value) and an **alternative
+     reconstruction using `source == 0` only**, to test whether non-regular prints explain it;
+   * **duplicate `trade_id`** counts;
+   * candle duplicate-index counts and per-minute edge-second quantities.
+2. `diag_compare()` is a pure function; **5 new offline tests** (`t_diag_*`, listed as
+   T07–T11 by the alphabetical harness; suite total **39/39**) prove it detects
+   an extra print, an adjacent offsetting pair, a zero-volume minute (excluded, not drift),
+   and that an exact alternative reconstruction reads as zero deviations.
+3. Workflow gains `diag_day` / `diag_feed` inputs. **HF push is now conditioned on
+   `probe_day == '' && diag_day == ''`**; the diag report is added to the small-artifact list.
+4. **Nothing is relaxed:** G1–G7, tolerances, ctVal declaration, census pinning, hash-locking,
+   scope, allowlist, engine sha and the UNSPENT rule are byte-identical to A5. Diag mode
+   writes **no parquet** and claims **no gate**.
+
+**Rule going forward:** any eventual fix must be justified by this per-minute evidence and
+sealed as its own amendment (A7…) with tests, then re-probed, before any month is re-dispatched.
+A failed month is never silently retried; re-dispatch requires an explicit, disclosed reset.
