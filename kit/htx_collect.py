@@ -16,7 +16,24 @@ import parquet_io as PQ
 
 ENGINE = os.path.join(os.path.dirname(HERE), "engine", "analyze_locked.py")
 ALLOWED_HOSTS = {"futures.htx.com", "data.binance.vision"}
-ALLOWED_MONTHS = {f"2026-{m:02d}" for m in range(1, 8)}  # HTX Vision stops at 2026-08-04
+ALLOWED_MONTHS = {f"2026-{m:02d}" for m in range(1, 9)}  # A1: 2026-08 admitted ONLY as PARTIAL
+
+# --- HTX6b Amendment A1 (disclosed, sealed before dispatch) -------------------------
+# Census htx6b_census.json (514 metadata-only HEADs, 0 body bytes, 404s confirmed 3x)
+# proves the HTX Vision archive ENDS at file 2026-08-04: every one of the 8 series is
+# 404 from 2026-08-05 onward. So 2026-08 can only ever yield 3 complete UTC days.
+# It is collected as an explicitly PARTIAL month under its own HF prefix, never as a
+# full month, and can never be silently mixed into a 243-day panel.
+PARTIAL_MONTHS = {
+    "2026-08": {"last_file": "2026-08-04",
+                "utc_days": ["2026-08-01", "2026-08-02", "2026-08-03"]},
+}
+# A genuinely absent TRADES file may be QUARANTINED (persisted for calendar completeness,
+# published in an exclusion list, never usable for signals). Caps are pre-registered so
+# this can never become a blanket escape hatch: exceed any cap -> FATAL, nothing quarantined.
+MISSING_FILE_CAP_PER_FEED = 1
+MISSING_FILE_CAP_PER_MONTH = 2
+QUARANTINE_DAY_CAP_PER_FEED = 2
 
 FEEDS = [
     ("BTC", "spot",
@@ -73,7 +90,89 @@ def _download(url, dest, retries=5):
             raise
     raise last_err
 
-def month_bounds_ms(ym_dash):
+def _download_trades_or_missing(url, dest, fk, d, rep):
+    """Return (bytes, sha256), or None ONLY if the publisher genuinely lacks the file.
+    A 404 is accepted as 'absent' only after 3 independent confirmations, so a transient
+    CDN failure can never be laundered into a quarantined day."""
+    try:
+        return _download(url, dest)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        codes = [404]
+        for k in range(2):
+            time.sleep(3.0 * (k + 1))
+            try:
+                req = urllib.request.Request(url, method="HEAD",
+                                             headers={"User-Agent": "htx6b-collector/1.0"})
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    codes.append(int(r.status))
+            except urllib.error.HTTPError as e2:
+                codes.append(e2.code)
+            except Exception as e2:
+                codes.append(type(e2).__name__)
+        if codes != [404, 404, 404]:
+            raise RuntimeError(f"G6c ABSENCE NOT CONFIRMED {fk} {d}: codes={codes} (refusing to quarantine)")
+        rep.setdefault("missing_trades", []).append(
+            dict(feed=fk, file_day=d, url=url, http_codes=codes))
+        print(f"WARN G6c MISSING TRADES 404 CONFIRMED 3x: {fk} {d}", flush=True)
+        return None
+
+
+def _utc_days_for_file(d, day_list):
+    """HTX file D is UTC+8 partitioned: it covers UTC [D-1 16:00, D 16:00).
+    So one absent file damages TWO UTC days (tail of D-1, head of D)."""
+    dd = datetime.date.fromisoformat(d)
+    prev = (dd - datetime.timedelta(days=1)).isoformat()
+    return [x for x in (prev, d) if x in day_list]
+
+
+def _day_start_ms(d):
+    return int(datetime.datetime.fromisoformat(d).replace(tzinfo=datetime.timezone.utc).timestamp() * 1000)
+
+
+def _clean_mask(idx_ms, excl_days):
+    """True for minutes that belong to a fully-sourced, fully-anchored UTC day."""
+    keep = np.ones(len(idx_ms), dtype=bool)
+    for d in excl_days:
+        s = _day_start_ms(d)
+        keep &= ~((idx_ms >= s) & (idx_ms < s + 86400000))
+    return keep
+
+
+def _classify_missing(fk, miss_t, miss_k, days, partial):
+    """A1: absent TRADES -> QUARANTINED; absent official KLINE -> UNVERIFIED.
+    Pre-registered caps make this a narrow, disclosed exception, never a blanket pass."""
+    q_days = sorted({x for d in miss_t for x in _utc_days_for_file(d, days)})
+    u_days = sorted({x for d in miss_k for x in _utc_days_for_file(d, days)} - set(q_days))
+    if len(miss_t) > MISSING_FILE_CAP_PER_FEED:
+        raise RuntimeError(f"G6c CAP: {fk} absent trade files {len(miss_t)} > {MISSING_FILE_CAP_PER_FEED}")
+    if len(q_days) > QUARANTINE_DAY_CAP_PER_FEED:
+        raise RuntimeError(f"G6c CAP: {fk} quarantined days {q_days} > {QUARANTINE_DAY_CAP_PER_FEED}")
+    if partial and (miss_t or miss_k):
+        raise RuntimeError(f"G6c PARTIAL: every pre-registered file must exist: {fk} t={miss_t} k={miss_k}")
+    excl = sorted(set(q_days) | set(u_days))
+    return q_days, u_days, excl
+
+
+def _assert_month_missing_cap(quarantine):
+    n = sum(len(v["missing_trade_files"]) for v in quarantine.values())
+    if n > MISSING_FILE_CAP_PER_MONTH:
+        raise RuntimeError(f"G6c CAP: month absent trade files {n} > {MISSING_FILE_CAP_PER_MONTH}")
+    return n
+
+
+def _assert_no_undeclared_empty(df_raw, fk, q_days):
+    """G8: a UTC day with zero reconstructed volume MUST be a declared quarantine day.
+    Stops a silent hole from ever being published as usable data."""
+    dv = df_raw.groupby(df_raw["open_time_ms"] // 86400000)["volume"].sum()
+    for dnum, v in dv.items():
+        ds = datetime.datetime.fromtimestamp(int(dnum) * 86400, datetime.timezone.utc).date().isoformat()
+        if float(v) <= 0.0 and ds not in q_days:
+            raise RuntimeError(f"G8 UNDECLARED EMPTY DAY {fk} {ds} (vol={v})")
+
+
+def month_bounds_ms(ym_dash, partial=False):
     y, m = int(ym_dash[:4]), int(ym_dash[5:7])
     days = calendar.monthrange(y, m)[1]
     d0 = datetime.date(y, m, 1)
@@ -82,6 +181,19 @@ def month_bounds_ms(ym_dash):
     day_list = [(d0 + datetime.timedelta(days=i)).isoformat() for i in range(days)]
     # Extra +1 day file because HTX daily ZIPs are UTC+8 (file YYYY-MM-DD covers [D-1 16:00, D 16:00) UTC)
     fetch_days = day_list + [(d0 + datetime.timedelta(days=days)).isoformat()]
+    if partial:
+        spec = PARTIAL_MONTHS.get(ym_dash)
+        if spec is None:
+            raise RuntimeError(f"G2 SCOPE: --partial refused, {ym_dash} is not a pre-registered partial month")
+        keep = list(spec["utc_days"])
+        if day_list[:len(keep)] != keep:
+            raise RuntimeError(f"G2 SCOPE: partial day list mismatch {day_list[:len(keep)]} != {keep}")
+        nxt = (datetime.date.fromisoformat(keep[-1]) + datetime.timedelta(days=1)).isoformat()
+        if spec["last_file"] != nxt:
+            raise RuntimeError(f"G2 SCOPE: last_file {spec['last_file']} != day after last kept UTC day {nxt}")
+        day_list = keep
+        hi = lo + len(keep) * 86400000
+        fetch_days = day_list + [spec["last_file"]]
     return lo, hi, day_list, fetch_days
 
 def _to_ms(arr):
@@ -254,20 +366,31 @@ def main():
     ap.add_argument("--root", required=True)
     ap.add_argument("--month", required=True)
     ap.add_argument("--probe-only", action="store_true")
+    ap.add_argument("--partial", action="store_true",
+                    help="collect a pre-registered PARTIAL month (publisher archive truncated)")
     a = ap.parse_args()
 
     os.makedirs(a.root, exist_ok=True)
     raw_dir = os.path.join(a.root, "raw"); os.makedirs(raw_dir, exist_ok=True)
     rep_path = os.path.join(a.root, "htx_collect_report.json")
-    rep = dict(lane="HTX_HTX6_COLLECTION_R1", month=a.month, probe_only=a.probe_only,
-               all_pass=False, gates={}, source_totals={}, layouts={}, candle_cmp={}, side_confirm={}, perp_spot_sanity={})
+    rep = dict(lane="HTX_HTX6_COLLECTION_R1_A1", month=a.month, probe_only=a.probe_only,
+               partial=bool(a.partial), all_pass=False, gates={}, source_totals={}, layouts={},
+               candle_cmp={}, side_confirm={}, perp_spot_sanity={}, sources=[], quarantine={})
 
     try:
         if a.month not in ALLOWED_MONTHS:
-            raise RuntimeError(f"G2 SCOPE: month {a.month} outside allowed 2026-01..2026-07")
+            raise RuntimeError(f"G2 SCOPE: month {a.month} outside allowed 2026-01..2026-08")
+        if a.month in PARTIAL_MONTHS and not a.partial:
+            raise RuntimeError(f"G2 SCOPE: {a.month} is PARTIAL (publisher archive ends "
+                               f"{PARTIAL_MONTHS[a.month]['last_file']}); --partial required")
+        if a.partial and a.month not in PARTIAL_MONTHS:
+            raise RuntimeError(f"G2 SCOPE: --partial refused for full month {a.month}")
         cfg = SG.load_config()
         rep["gates"]["G1_engine_sha"] = SG.assert_engine(ENGINE, cfg)
-        mlo, mhi, days, fetch_days = month_bounds_ms(a.month)
+        mlo, mhi, days, fetch_days = month_bounds_ms(a.month, partial=a.partial)
+        if a.partial:
+            rep["publisher_last_file"] = PARTIAL_MONTHS[a.month]["last_file"]
+            rep["partial_utc_days"] = list(days)
         rep["days"] = len(days)
         rep["fetch_days"] = len(fetch_days)
         for d in days: SG.assert_day(d, None, cfg)
@@ -293,26 +416,35 @@ def main():
             return
 
         kls = {}
+        excl_by_feed = {}
         for asset, market, tpat, kpat in FEEDS:
             fk = f"{asset}_{market}"
             merged = None; row_base = 0; kept_rows = 0; raw_rows = 0; tot_tbytes = 0; tot_kbytes = 0
             cand_parts = []
             chead = None
+            miss_t, miss_k = [], []
             for d in fetch_days:
                 tz = os.path.join(raw_dir, f"{fk}_{d}_t.zip")
-                nb, _ = _download(tpat.format(d=d), tz); tot_tbytes += nb
-                part, nr_raw, nr_kept = _parse_trades_zip(tz, market, mlo, mhi, row_base)
-                os.remove(tz)
-                if part is not None:
-                    merged = _merge(merged, part)
-                row_base += nr_kept; kept_rows += nr_kept; raw_rows += nr_raw
+                got = _download_trades_or_missing(tpat.format(d=d), tz, fk, d, rep)
+                if got is None:
+                    miss_t.append(d)
+                else:
+                    nb, nsha = got; tot_tbytes += nb
+                    rep["sources"].append(dict(feed=fk, kind="trades", day=d, bytes=int(nb), sha256=nsha))
+                    part, nr_raw, nr_kept = _parse_trades_zip(tz, market, mlo, mhi, row_base)
+                    os.remove(tz)
+                    if part is not None:
+                        merged = _merge(merged, part)
+                    row_base += nr_kept; kept_rows += nr_kept; raw_rows += nr_raw
 
                 kz = os.path.join(raw_dir, f"{fk}_{d}_k.zip")
                 try:
-                    kb, _ = _download(kpat.format(d=d), kz); tot_kbytes += kb
+                    kb, ksha = _download(kpat.format(d=d), kz); tot_kbytes += kb
+                    rep["sources"].append(dict(feed=fk, kind="klines", day=d, bytes=int(kb), sha256=ksha))
                 except urllib.error.HTTPError as e:
                     if e.code == 404:
                         rep.setdefault("missing_klines", []).append(f"{fk}:{d}")
+                        miss_k.append(d)
                         print(f"WARN G6a MISSING OFFICIAL KLINE 404: {fk} {d} (trade zip kept)", flush=True)
                         continue
                     raise
@@ -322,11 +454,20 @@ def main():
 
             rep["layouts"][fk] = dict(raw_rows=int(raw_rows), kept_utc_rows=int(kept_rows), fetch_days=len(fetch_days))
             rep["source_totals"][fk] = dict(trade_bytes=tot_tbytes, kline_bytes=tot_kbytes, fetch_days=len(fetch_days))
+            # --- A1 classification: absent TRADES -> QUARANTINED (data genuinely missing; the
+            # 1m grid forward-fills it). Absent official KLINE -> UNVERIFIED (tape present but
+            # no independent anchor). Both are excluded from every gate and from research use.
+            q_days, u_days, excl = _classify_missing(fk, miss_t, miss_k, days, a.partial)
+            excl_by_feed[fk] = excl
+            rep["quarantine"][fk] = dict(missing_trade_files=miss_t, missing_kline_files=miss_k,
+                                         quarantined_utc_days=q_days, unverified_utc_days=u_days,
+                                         excluded_utc_days=excl, usable_days=len(days) - len(excl))
             df_raw = _to_1m_grid(merged, mlo, mhi)
             cand = pd.concat(cand_parts).sort_index()
             cand = cand[~cand.index.duplicated(keep="last")]
             idx_d = df_raw.set_index("open_time_ms")
             common = idx_d.index.intersection(cand.index)
+            common = common[_clean_mask(common.to_numpy(), excl)]
             close_rel = np.abs(idx_d.loc[common, "close"] - cand.loc[common, "close"]) / cand.loc[common, "close"]
             nonzero = cand.loc[common, "volume"] > 0
             v_ratio = (idx_d.loc[common, "volume"][nonzero] / cand.loc[common, "volume"][nonzero]).to_numpy()
@@ -354,6 +495,7 @@ def main():
             if market == "spot" and ((not vr_ok) or vr_spread > 0.02):
                 rep["candle_cmp"][fk]["note"] = f"HTX {fk} trades CSV covers subset of kline volume; price + G4b enforced"
             kls[(asset, market)] = df_raw
+            _assert_no_undeclared_empty(df_raw, fk, q_days)
 
         # G4b cross-venue side confirmation vs Binance Vision
         signs = {}
@@ -362,6 +504,7 @@ def main():
             g = kls[(asset, market)].set_index("open_time_ms")
             bn_flow = _binance_flow(asset, market, a.month, raw_dir)
             common = g.index.intersection(bn_flow.index)
+            common = common[_clean_mask(common.to_numpy(), excl_by_feed.get(fk, []))]
             gv = g.loc[common, "volume"].to_numpy()
             gtbv = g.loc[common, "taker_buy_base_volume"].to_numpy()
             gf = np.where(gv > 0, 2.0 * gtbv / gv - 1.0, 0.0)
@@ -395,19 +538,44 @@ def main():
                 raise RuntimeError(f"G5 GRID: {asset}_{market} rows={len(df)} != {exp_rows}")
         rep["gates"]["G5_grid"] = f"PASS ({len(days)} days x 1440 x 4)"
 
+        n_missing_total = _assert_month_missing_cap(rep["quarantine"])
+        all_excl = sorted({d for v in rep["quarantine"].values() for d in v["excluded_utc_days"]})
+        rep["excluded_days"] = all_excl
+        rep["usable_days"] = min(v["usable_days"] for v in rep["quarantine"].values())
+        rep["gates"]["G6c_missing_source_disclosure"] = (
+            f"PASS (absent_trade_files={n_missing_total}, excluded_utc_days={all_excl}, "
+            f"usable_days={rep['usable_days']}/{len(days)})")
+        rep["gates"]["G8_no_undeclared_empty_day"] = "PASS"
+
         pq_dir = os.path.join(a.root, "parquet"); os.makedirs(pq_dir, exist_ok=True)
         pq_path = os.path.join(pq_dir, f"flow_{a.month}.parquet")
         meta = PQ.pack(kls, pq_path)
         rt = pd.read_parquet(pq_path)
         if len(rt) != exp_rows * 4:
             raise RuntimeError(f"G7 PARQUET: rows={len(rt)} != {exp_rows * 4}")
-        rep["parquet"] = dict(path=pq_path, rows=meta["rows"], bytes=meta["bytes"])
+        with open(pq_path, "rb") as f:
+            pq_sha = hashlib.sha256(f.read()).hexdigest()
+        rep["parquet"] = dict(path=pq_path, rows=meta["rows"], bytes=meta["bytes"], sha256=pq_sha)
         rep["gates"]["G7_parquet_roundtrip"] = f"PASS ({meta['rows']} rows, {meta['bytes']} bytes)"
         rep["all_pass"] = True
     except Exception as e:
         rep["error"] = f"{type(e).__name__}: {e}"
         raise
     finally:
+        try:
+            qp = os.path.join(a.root, f"htx_quarantine_{a.month}.json")
+            with open(qp, "w", encoding="utf-8") as f:
+                json.dump(dict(month=a.month, partial=bool(a.partial),
+                               publisher_last_file=rep.get("publisher_last_file"),
+                               days=rep.get("days"), usable_days=rep.get("usable_days"),
+                               excluded_days=rep.get("excluded_days", []),
+                               per_feed=rep.get("quarantine", {}),
+                               missing_trades=rep.get("missing_trades", []),
+                               missing_klines=rep.get("missing_klines", []),
+                               all_pass=rep["all_pass"]), f, indent=1, sort_keys=True)
+            print("WROTE", qp, flush=True)
+        except Exception as _e:
+            print("SIDECAR WRITE FAILED:", type(_e).__name__, _e, flush=True)
         with open(rep_path, "w", encoding="utf-8") as f:
             json.dump(rep, f, indent=1, sort_keys=True)
         print("WROTE", rep_path, "all_pass=", rep["all_pass"], flush=True)

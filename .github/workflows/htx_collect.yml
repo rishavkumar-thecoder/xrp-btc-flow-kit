@@ -4,11 +4,16 @@ on:
   workflow_dispatch:
     inputs:
       month:
-        description: "Month to collect (2026-01..2026-07)"
+        description: "Month to collect (2026-01..2026-07 full; 2026-08 requires partial=true)"
         required: true
         type: string
       probe_only:
         description: "Probe 2026-01-05 schema only (no HF upload)"
+        required: false
+        default: "false"
+        type: string
+      partial:
+        description: "Pre-registered PARTIAL month (HTX archive ends 2026-08-04 -> Aug 1-3 only)"
         required: false
         default: "false"
         type: string
@@ -35,18 +40,25 @@ jobs:
           set -euo pipefail
           MONTH="${{ inputs.month }}"
           PROBE="${{ inputs.probe_only }}"
+          PARTIAL="${{ inputs.partial }}"
           ARGS="--root data_htx --month $MONTH"
           if [ "$PROBE" = "true" ]; then
             ARGS="$ARGS --probe-only"
           fi
+          if [ "$PARTIAL" = "true" ]; then
+            ARGS="$ARGS --partial"
+          fi
           python kit/htx_collect.py $ARGS
           if [ "$PROBE" != "true" ]; then
             PREFIX="parquet_htx_${MONTH}"
+            if [ "$PARTIAL" = "true" ]; then
+              PREFIX="parquet_htx_${MONTH}_partial"
+            fi
             python - "$MONTH" "$PREFIX" << 'PY'
           import os, re, sys
           from huggingface_hub import HfApi
           month, prefix = sys.argv[1], sys.argv[2]
-          assert re.match(r"^parquet_htx_2026-0[1-7]$", prefix), f"Bad prefix {prefix}"
+          assert re.match(r"^parquet_htx_2026-0[1-7]$|^parquet_htx_2026-08_partial$", prefix), f"Bad prefix {prefix}"
           api = HfApi(token=os.environ["HF_TOKEN"])
           repo = os.environ["HF_DATASET_REPO"]
           api.upload_file(
@@ -61,6 +73,15 @@ jobs:
               repo_id=repo, repo_type="dataset",
               commit_message=f"HTX6 upload meta/htx_collect_report_{month}.json",
           )
+          qpath = f"data_htx/htx_quarantine_{month}.json"
+          if os.path.exists(qpath):
+              api.upload_file(
+                  path_or_fileobj=qpath,
+                  path_in_repo=f"meta/htx_quarantine_{month}.json",
+                  repo_id=repo, repo_type="dataset",
+                  commit_message=f"HTX6b upload meta/htx_quarantine_{month}.json",
+              )
+              print("HF UPLOADED quarantine sidecar", os.path.getsize(qpath), "bytes", flush=True)
           print("HF UPLOADED:", prefix, flush=True)
           PY
           fi
@@ -69,5 +90,8 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: htx-report-${{ inputs.month }}
-          path: data_htx/htx_collect_report.json
+          path: |
+            data_htx/htx_collect_report.json
+            data_htx/htx_quarantine_${{ inputs.month }}.json
+          if-no-files-found: warn
           retention-days: 14
