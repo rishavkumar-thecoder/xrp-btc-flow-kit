@@ -82,27 +82,42 @@ def _extract_excluded(obj):
     return out
 
 
+HTX_AUG_PARTIAL = "parquet_htx_2026-08_partial"   # A1: published PARTIAL prefix (Aug 1-3 only)
+
+
+def _pick_one(files, prefix):
+    hits = sorted(f for f in files if f.startswith(prefix + "/") and f.endswith(".parquet"))
+    if len(hits) != 1:
+        raise RuntimeError("expected 1 parquet under %s/, got %r (fail-closed)" % (prefix, hits))
+    return hits[0]
+
+
+def resolve_paths(files):
+    """Pure offline (venue, month) -> HF parquet mapping. A1: HTX Aug resolves ONLY to the
+    published partial prefix; a full-month HTX Aug prefix is ambiguous => STOP. Every missing
+    month now RAISES at resolve time (pre-A1 silently skipped -> late crash in the builder)."""
+    paths = {}
+    for m in MONTHS_8:
+        paths[("binance", m)] = _pick_one(files, BN_PREFIX[m])
+        for v in ("bybit", "okx", "kucoin", "gate"):
+            paths[(v, m)] = _pick_one(files, VENUE_PREFIX[v] % m)
+        if m < "2026-08":
+            paths[("htx", m)] = _pick_one(files, VENUE_PREFIX["htx"] % m)
+        else:
+            full = sorted(f for f in files
+                          if f.startswith("parquet_htx_2026-08/") and f.endswith(".parquet"))
+            if full:
+                raise RuntimeError("HTX Aug full-month prefix present %r; A1 expects partial-only "
+                                   "(ambiguous publication, fail-closed)" % full)
+            paths[("htx", m)] = _pick_one(files, HTX_AUG_PARTIAL)
+    return paths
+
+
 def resolve_hf(repo, token):
     from huggingface_hub import HfApi, hf_hub_download
     api = HfApi(token=token)
     files = set(api.list_repo_files(repo_id=repo, repo_type="dataset"))
-
-    def pick(prefix):
-        hits = sorted(f for f in files if f.startswith(prefix + "/") and f.endswith(".parquet"))
-        if len(hits) != 1:
-            raise RuntimeError("expected 1 parquet under %s/, got %r" % (prefix, hits))
-        return hits[0]
-
-    paths = {}
-    for m in MONTHS_8:
-        paths[("binance", m)] = pick(BN_PREFIX[m])
-        for v in ("bybit", "okx", "kucoin", "gate"):
-            paths[(v, m)] = pick(VENUE_PREFIX[v] % m)
-        if m <= "2026-08":
-            hp = VENUE_PREFIX["htx"] % m
-            hits = sorted(f for f in files if f.startswith(hp + "/") and f.endswith(".parquet"))
-            if len(hits) == 1:
-                paths[("htx", m)] = hits[0]
+    paths = resolve_paths(files)
     excl = {"okx": set(OKX_EXCL), "htx": set(HTX_EXCL)}
     for v, ms in (("okx", ["2026-02", "2026-03"]), ("htx", ["2026-04", "2026-05"])):
         for m in ms:

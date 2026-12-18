@@ -76,3 +76,27 @@ any canonical HF prefix (parquet/, parquet_july/, parquet_bybit_*, parquet_okx_*
 parquet_gate_*, parquet_htx_*). Engine hash-gated before AND after compute. Fail-closed, no auto-retry.
 Parallel lanes (pool6 / BIG_EXTRA / KuCoin / Gate / HTX) untouched; push rebased over their commits,
 pathspec-limited to this lane's files only.
+
+---
+## Amendment A1 (2026-12-19) — HTX August partial-prefix resolution (implementation fix; scope UNCHANGED)
+
+**Trigger:** full_pool run `50343444264` (seal `c9e2545`) failed fail-closed in 53 s:
+`RuntimeError: NO HF PARQUET for htx 2026-08`. Job log preserved: `sweep6_fullpool_joblog.txt`.
+Root cause: `resolve_hf` looked only under `parquet_htx_2026-08/`; the HTX6b lane published August
+under **`parquet_htx_2026-08_partial/`** (Aug 1–3 only; archive ends 08-04, proven 404×3). The
+pre-registered 209-day mask already cut at Aug 3 — the resolver simply did not know the partial
+prefix. Secondary defect: a missing (venue, month) was silently skipped at resolve time, producing
+a late crash in the builder instead of an early STOP. Zero spend occurred (failure before compute).
+
+**Change (disclosed, strictly tighter):**
+1. HTX Aug resolves ONLY to `parquet_htx_2026-08_partial` (exactly one parquet). If a full-month
+   `parquet_htx_2026-08/` prefix also exists → ambiguous publication → STOP. No faking of a full month.
+2. Every missing (venue, month) now RAISES at resolve time — no silent skips.
+3. Day coverage stays enforced by `load_month` (each requested day exactly 1440 rows/feed) and
+   `build_panel` membership gates. Mask, pooling formula, engine, grid, fees, selector: UNCHANGED.
+
+**Verification:** 24/24 offline tests (8 new T7 resolver checks: partial-only ACCEPT; missing,
+ambiguous-both, full-only, missing-month, duplicate-parquet all REJECT). Equiv + probe are RE-RUN
+under the NEW seal before any full dispatch (old-seal PASSes archived in `sweep6_status_pre_a1.json`,
+not reused). Failed run `50343444264` archived, never retried. Driver hardened (laptop-side only):
+a failed run is now recorded FAIL before artifact fetch, so the state always reflects the verdict.

@@ -111,6 +111,42 @@ def main():
     # T6 engine sha frozen
     ok("T6_engine_sha", SG.sha256(eng) == cfg["engine_sha256"])
 
+    # T7 A1 HF path resolution (offline synthetic repo listing; zero network, zero market bytes)
+    def synth_files(htx_aug="partial", drop=None):
+        fs = set()
+        for m in S6.MONTHS_8:
+            fs.add(S6.BN_PREFIX[m] + "/flow.parquet")
+            for v in ("bybit", "okx", "kucoin", "gate"):
+                fs.add((S6.VENUE_PREFIX[v] % m) + "/flow.parquet")
+            if m < "2026-08":
+                fs.add((S6.VENUE_PREFIX["htx"] % m) + "/flow.parquet")
+        if htx_aug in ("partial", "both"):
+            fs.add(S6.HTX_AUG_PARTIAL + "/flow_2026-08.parquet")
+        if htx_aug in ("full", "both"):
+            fs.add("parquet_htx_2026-08/flow_2026-08.parquet")
+        if drop:
+            fs.discard(drop)
+        return fs
+
+    def raises(fn):
+        try:
+            fn()
+            return False
+        except RuntimeError:
+            return True
+
+    paths = S6.resolve_paths(synth_files())
+    ok("T7_htx_aug_partial", paths[("htx", "2026-08")] == S6.HTX_AUG_PARTIAL + "/flow_2026-08.parquet")
+    ok("T7_all_48_paths", len(paths) == 48)
+    ok("T7_htx_jul_full_prefix", paths[("htx", "2026-07")] == "parquet_htx_2026-07/flow.parquet")
+    ok("T7_missing_partial_raises", raises(lambda: S6.resolve_paths(synth_files(htx_aug="none"))))
+    ok("T7_both_prefixes_ambiguous_raises", raises(lambda: S6.resolve_paths(synth_files(htx_aug="both"))))
+    ok("T7_full_only_raises", raises(lambda: S6.resolve_paths(synth_files(htx_aug="full"))))
+    ok("T7_missing_month_raises_early",
+       raises(lambda: S6.resolve_paths(synth_files(drop="parquet_htx_2026-03/flow.parquet"))))
+    ok("T7_duplicate_parquet_raises",
+       raises(lambda: S6.resolve_paths(synth_files() | {"parquet_htx_2026-08_partial/extra.parquet"})))
+
     print("ALL %d TESTS PASS" % len(PASS))
     for t in PASS:
         print("  " + t)
