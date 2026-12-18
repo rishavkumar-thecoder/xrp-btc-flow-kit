@@ -1,0 +1,73 @@
+name: htx-collect
+
+on:
+  workflow_dispatch:
+    inputs:
+      month:
+        description: "Month to collect (2026-01..2026-07)"
+        required: true
+        type: string
+      probe_only:
+        description: "Probe 2026-01-05 schema only (no HF upload)"
+        required: false
+        default: "false"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Run HTX collector
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          set -euo pipefail
+          MONTH="${{ inputs.month }}"
+          PROBE="${{ inputs.probe_only }}"
+          ARGS="--root data_htx --month $MONTH"
+          if [ "$PROBE" = "true" ]; then
+            ARGS="$ARGS --probe-only"
+          fi
+          python kit/htx_collect.py $ARGS
+          if [ "$PROBE" != "true" ]; then
+            PREFIX="parquet_htx_${MONTH}"
+            python - "$MONTH" "$PREFIX" << 'PY'
+          import os, re, sys
+          from huggingface_hub import HfApi
+          month, prefix = sys.argv[1], sys.argv[2]
+          assert re.match(r"^parquet_htx_2026-0[1-7]$", prefix), f"Bad prefix {prefix}"
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          repo = os.environ["HF_DATASET_REPO"]
+          api.upload_file(
+              path_or_fileobj=f"data_htx/parquet/flow_{month}.parquet",
+              path_in_repo=f"{prefix}/flow_{month}.parquet",
+              repo_id=repo, repo_type="dataset",
+              commit_message=f"HTX6 upload {prefix}/flow_{month}.parquet",
+          )
+          api.upload_file(
+              path_or_fileobj="data_htx/htx_collect_report.json",
+              path_in_repo=f"meta/htx_collect_report_{month}.json",
+              repo_id=repo, repo_type="dataset",
+              commit_message=f"HTX6 upload meta/htx_collect_report_{month}.json",
+          )
+          print("HF UPLOADED:", prefix, flush=True)
+          PY
+          fi
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: htx-report-${{ inputs.month }}
+          path: data_htx/htx_collect_report.json
+          retention-days: 14
