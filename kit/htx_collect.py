@@ -308,7 +308,14 @@ def main():
                 row_base += nr_kept; kept_rows += nr_kept; raw_rows += nr_raw
 
                 kz = os.path.join(raw_dir, f"{fk}_{d}_k.zip")
-                kb, _ = _download(kpat.format(d=d), kz); tot_kbytes += kb
+                try:
+                    kb, _ = _download(kpat.format(d=d), kz); tot_kbytes += kb
+                except urllib.error.HTTPError as e:
+                    if e.code == 404:
+                        rep.setdefault("missing_klines", []).append(f"{fk}:{d}")
+                        print(f"WARN G6a MISSING OFFICIAL KLINE 404: {fk} {d} (trade zip kept)", flush=True)
+                        continue
+                    raise
                 ck, chead = _parse_kline_zip(kz, mlo, mhi)
                 os.remove(kz)
                 if len(ck): cand_parts.append(ck)
@@ -338,14 +345,14 @@ def main():
             price_ok = (float(np.percentile(close_rel, 99.9)) <= 1.5e-3) and (float(close_rel.median()) <= 1e-6)
             if not price_ok:
                 raise RuntimeError(f"G6a PRICE MISMATCH on {fk}: med={float(close_rel.median())} p999={float(np.percentile(close_rel,99.9))}")
-            # HTX BTC_spot publishes only a subset of fills in its trades CSV vs kline volume
-            # (verified 2026-01-05: XRP_spot=1.0000, BTC_perp=0.5000, XRP_perp=0.5000 exact;
-            # BTC_spot ratio=0.21-0.38 with p90=1.0000 and close_med=0.0). Enforce exact volume
-            # ratio on XRP_spot + both perps; log BTC_spot ratio openly and validate via G4b.
-            if fk != "BTC_spot" and ((not vr_ok) or vr_spread > 0.02):
+            # HTX spot trades CSVs can cover a subset of official 1m kline volume (BTC_spot
+            # from 2026-01; XRP_spot in 2026-06/07) while prices remain exact (med=0.0).
+            # Enforce exact 0.5/1.0 volume ratio on both perpetuals; log spot subset ratios
+            # openly and validate spot via price + G4b cross-venue side correlation.
+            if market == "perpetual" and ((not vr_ok) or vr_spread > 0.02):
                 raise RuntimeError(f"G6a VOL MISMATCH on {fk}: med_vr={med_vr} vr_sp={vr_spread}")
-            if fk == "BTC_spot" and ((not vr_ok) or vr_spread > 0.02):
-                rep["candle_cmp"][fk]["note"] = "HTX BTC_spot trades CSV covers subset of kline volume; price + G4b enforced"
+            if market == "spot" and ((not vr_ok) or vr_spread > 0.02):
+                rep["candle_cmp"][fk]["note"] = f"HTX {fk} trades CSV covers subset of kline volume; price + G4b enforced"
             kls[(asset, market)] = df_raw
 
         # G4b cross-venue side confirmation vs Binance Vision
