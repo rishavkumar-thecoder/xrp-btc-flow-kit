@@ -182,6 +182,20 @@ def main():
         short.to_parquet(short_path, index=False)
         expect_runtime("strict_reader_rejects_missing_minute", lambda: B6.load_month_strict(short_path, [dms]))
 
+    # Empty fixed-entry R4/R5 cohorts expose None win-rate; display as neutral 0.0 only when trades=0.
+    original_packer = BE.pack_exit_variant
+    try:
+        BE.pack_exit_variant = lambda rid, result, kind: dict(result)
+        empty = B6.pack_exit_variant_available("EMPTY", {"trades": 0, "win_rate_gross": None}, "r4")
+        check("zero_trade_win_rate_normalized", empty["win_rate_gross"] == 0.0)
+        nonempty = B6.pack_exit_variant_available("NONEMPTY", {"trades": 1, "win_rate_gross": 0.5}, "r5")
+        check("nonempty_win_rate_preserved", nonempty["win_rate_gross"] == 0.5)
+        expect_runtime("nonempty_none_win_rate_rejected",
+                       lambda: B6.pack_exit_variant_available(
+                           "BAD", {"trades": 1, "win_rate_gross": None}, "r4"))
+    finally:
+        BE.pack_exit_variant = original_packer
+
     # August fixtures are strict: float values and discrete fields must reproduce exactly.
     fixture = {"audit_axis": {"STRICT_TEST": {"gross_total": 10.0, "trades": 3}}}
     BE.check_aug_row("STRICT_TEST", {"agg": {"gross_total": 10.0, "trades": 3}},
