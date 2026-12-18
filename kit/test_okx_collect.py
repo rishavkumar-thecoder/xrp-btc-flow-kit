@@ -123,6 +123,28 @@ def t_boundary_sizes():
                 pass
 
 
+def t_layout_okx_real_header():
+    """Exact header observed in probe#3 run 50249526014 (OKX trades)."""
+    ch = pd.DataFrame({"instrument_name": ["BTC-USDT"] * len(T), "trade_id": np.arange(len(T)) + 918331662,
+                       "side": np.where(B, "buy", "sell"), "price": P, "size": Q, "created_time": T,
+                       "source": np.zeros(len(T), dtype="int64")})
+    st = {"cfg_price_min": 0.999, "cfg_price_runnerup_max": 0.5}
+    lay = OC.resolve_layout(ch, list(ch.columns), LO, HI, CAND, st)
+    assert lay["layout"] == "name_based"
+    assert (lay["time"], lay["price"], lay["qty"], lay["side"], lay["sym"]) == (5, 3, 4, 2, 0), lay
+
+
+def t_layout_source_flag_not_side():
+    """Same rows, no header: the numeric 0/1 `source` column must NOT beat the buy/sell strings."""
+    ch = pd.DataFrame({0: ["BTC-USDT"] * len(T), 1: np.arange(len(T)) + 918331662,
+                       2: np.where(B, "buy", "sell"), 3: P, 4: Q, 5: T,
+                       6: np.zeros(len(T), dtype="int64")})
+    st = {"cfg_price_min": 0.999, "cfg_price_runnerup_max": 0.5}
+    lay = OC.resolve_layout(ch, None, LO, HI, CAND, st)
+    assert lay["side"] == 2 and lay["time"] == 5 and lay["price"] == 3 and lay["qty"] == 4, lay
+    assert st["layout_evidence"]["side_candidates"] == [2, 6]
+
+
 def t_toms():
     assert OC.to_ms([1767571200000])[0] == 1767571200000
     assert OC.to_ms([1767571200])[0] == 1767571200000

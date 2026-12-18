@@ -166,4 +166,28 @@ Changes (design, disclosed before the next dispatch):
 pooled side rule, hash locking, byte-size pre-registration, HF isolation, UNSPENT status, zero
 strategy tests.
 
+### A3 — the real OKX trade schema (run `50249526014`)
+
+With A2 in place the candle stage passed and the probe reached the trade files, revealing the header:
+
+`instrument_name,trade_id,side,price,size,created_time,source`
+
+- **side is an explicit `buy`/`sell` string** — there is no numeric side ambiguity at OKX.
+- `created_time` is milliseconds; the first row of the file labelled `2026-01-05` is
+  `2026-01-04T16:00:00.238Z`, confirming the **trades are UTC+8 labelled too** (A2 applies to both).
+- `source` is a `0/1` auxiliary flag, **not** a side column.
+
+Probe#3 stopped fail-closed with `LAYOUT: ambiguous side column [2, 6]` because `created_time` was not
+in the recognised timestamp-name list, so the deterministic name-based mapping did not fire and the
+data-driven fallback saw both `side` and `source` as side candidates.
+
+Fix (both strictly tightening):
+1. recognise `created_time` (and `instrument_name`) so the **name-based** mapping resolves.
+2. in the data-driven fallback, an explicit `buy/sell` **string** column outranks any numeric `0/1`
+   column; the ambiguity class is removed rather than tolerated.
+
+Two new offline tests reproduce the exact observed header and the `source`-flag trap.
+**No gate relaxed, no tolerance changed.**
+
+
 

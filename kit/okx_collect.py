@@ -349,11 +349,12 @@ def read_candles(path, day, stats):
 # --------------------------------------------------------------------------------------
 # Trade CSV layout resolution — evidence, never assumption
 # --------------------------------------------------------------------------------------
-T_TIME = ["ts", "timestamp", "time", "t", "transacttime", "trade_time", "tradetime", "created_at"]
+T_TIME = ["ts", "timestamp", "time", "t", "transacttime", "trade_time", "tradetime", "created_at",
+          "created_time", "createdtime"]
 T_PRICE = ["px", "price", "p", "trade_price"]
 T_QTY = ["sz", "size", "qty", "quantity", "amount", "vol", "volume", "q"]
 T_SIDE = ["side", "direction", "takerside", "taker_side", "bs"]
-T_SYM = ["instid", "symbol", "inst", "pair"]
+T_SYM = ["instid", "symbol", "inst", "pair", "instrument_name", "instrument"]
 SIDE_VALUES = {"buy", "sell", "b", "s", "0", "1"}
 PROVISIONAL_NUM_MAP = {"0": "buy", "1": "sell", "b": "buy", "s": "sell"}
 
@@ -406,12 +407,19 @@ def resolve_layout(ch, header, lo_ms, hi_ms, cand, stats):
     if len(tcands) != 1:
         raise RuntimeError("LAYOUT: ambiguous timestamp column %r (frac=%r)" % (tcands, tinfo))
     ti = tcands[0]
-    scands = []
+    scands, sstr = [], []
     for i in range(ch.shape[1]):
         u = set(ch.iloc[:, i].astype(str).str.strip().str.lower().unique())
         if u and u <= SIDE_VALUES:
             scands.append(i)
+            if u <= {"buy", "sell", "b", "s"}:
+                sstr.append(i)
     ev["side_candidates"] = scands
+    ev["side_string_candidates"] = sstr
+    # A3: an explicit buy/sell STRING column outranks any numeric 0/1 auxiliary column
+    # (OKX trades carry a `source` flag whose values are also 0/1).
+    if len(sstr) == 1:
+        scands = sstr
     if len(scands) != 1:
         raise RuntimeError("LAYOUT: ambiguous side column %r" % scands)
     si = scands[0]
