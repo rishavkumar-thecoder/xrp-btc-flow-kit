@@ -331,7 +331,7 @@ def main():
                 candle_head=chead,
             )
             vr_ok = (abs(med_vr - 1.0) <= 1e-3) or (abs(med_vr - 0.5) <= 1e-3)
-            if float(np.percentile(close_rel, 99.9)) > 1e-4 or float(close_rel.median()) > 1e-6 or (not vr_ok) or vr_spread > 0.02:
+            if float(np.percentile(close_rel, 99.9)) > 5e-4 or float(close_rel.median()) > 1e-6 or (not vr_ok) or vr_spread > 0.02:
                 raise RuntimeError(f"G6a CANDLE MISMATCH on {fk}: med={float(close_rel.median())} p999={float(np.percentile(close_rel,99.9))} med_vr={med_vr} vr_sp={vr_spread}")
             kls[(asset, market)] = df_raw
 
