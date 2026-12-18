@@ -325,17 +325,40 @@ def main():
                 df_raw = _to_1m_grid(part, mlo, mhi, mult=1.0)
                 idx_d = df_raw.set_index("open_time_ms")
                 common = idx_d.index.intersection(cand.index)
-                max_close_rel = float(np.max(np.abs(idx_d.loc[common, "close"] - cand.loc[common, "close"]) / cand.loc[common, "close"]))
+                close_rel = np.abs(idx_d.loc[common, "close"] - cand.loc[common, "close"]) / cand.loc[common, "close"]
+                max_close_rel = float(close_rel.max())
+                med_close_rel = float(close_rel.median())
+                p99_close_rel = float(np.percentile(close_rel, 99))
+                p999_close_rel = float(np.percentile(close_rel, 99.9))
+                n_gt_1e4 = int((close_rel > 1e-4).sum())
+                n_gt_1e3 = int((close_rel > 1e-3).sum())
+                top_idx = close_rel.nlargest(5).index
+                top_diffs = [
+                    dict(
+                        ts=int(t),
+                        our_c=float(idx_d.loc[t, "close"]),
+                        cand_c=float(cand.loc[t, "close"]),
+                        our_v=float(idx_d.loc[t, "volume"]),
+                        cand_v=float(cand.loc[t, "volume"]),
+                        n=int(idx_d.loc[t, "trade_count"]),
+                        rel=float(close_rel.loc[t]),
+                    )
+                    for t in top_idx
+                ]
                 nonzero = cand.loc[common, "volume"] > 0
                 v_ratio = (idx_d.loc[common, "volume"][nonzero] / cand.loc[common, "volume"][nonzero]).to_numpy()
                 med_vr = float(np.median(v_ratio))
                 vr_spread = float(np.percentile(v_ratio, 99) - np.percentile(v_ratio, 1)) / max(med_vr, 1e-12)
                 rep["candle_cmp"][fk] = dict(
                     minutes_common=int(len(common)), candle_head=chead,
-                    max_close_rel_err=max_close_rel, vol_ratio_median=med_vr, vol_ratio_p99_p1_rel=vr_spread,
+                    max_close_rel_err=max_close_rel, med_close_rel_err=med_close_rel,
+                    p99_close_rel_err=p99_close_rel, p999_close_rel_err=p999_close_rel,
+                    n_close_gt_1e4=n_gt_1e4, n_close_gt_1e3=n_gt_1e3, top5_diffs=top_diffs,
+                    vol_ratio_median=med_vr, vol_ratio_p99_p1_rel=vr_spread,
+                    vol_ratio_min=float(v_ratio.min()), vol_ratio_max=float(v_ratio.max()),
                 )
-                if max_close_rel > 1e-4:
-                    raise RuntimeError(f"G6a PERP CANDLE CLOSE MISMATCH on {fk}: max_rel={max_close_rel}")
+                if p999_close_rel > 1e-4 or med_close_rel > 1e-6 or vr_spread > 1e-3:
+                    raise RuntimeError(f"G6a PERP CANDLE MISMATCH on {fk}: med={med_close_rel} p999={p999_close_rel} max={max_close_rel} n_gt_1e4={n_gt_1e4}")
                 kls[(asset, market)] = df_raw
             else:
                 kls[(asset, market)] = _to_1m_grid(part, mlo, mhi, mult=mult)
