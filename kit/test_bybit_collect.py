@@ -318,12 +318,112 @@ tc_sparse = np.zeros(nn, dtype="int64"); tc_sparse[:10] = 1
 raises(lambda: BC.xproduct_check(CFG, mkframe(perp_c, tc_sparse), sp_f, "T20n"), "XPRODUCT")
 ok("xproduct_sanity_gate")
 
-# T21 A5 config invariants + daily-spot host still within Bybit-only allowlist
-assert CFG["gate_design"] == "A5"
+# T21 A6 config invariants + daily-spot host still within Bybit-only allowlist
+assert CFG["gate_design"] == "A6"
 assert "spot_daily_url" in CFG and "{day}" in CFG["spot_daily_url"]
 assert "DUAL_PUB_XCHECK" in CFG["lineage_tier"] and "REST_XCHECK" not in CFG["lineage_tier"]
 SG.assert_host(CFG["spot_daily_url"].format(symbol="BTCUSDT", day="2026-01-01"), CFG)
 assert float(CFG["xproduct_min_corr"]) >= 0.8 and int(CFG["xproduct_min_minutes"]) >= 600
-ok("config_A5_invariants")
+assert CFG["spot_side_map"] == {"0": "buy", "1": "sell"}          # A6: map SEALED, asserted every run
+assert 0.0 < float(CFG["side_pooled_corr_threshold"]) < float(CFG["side_corr_threshold"])
+assert 0.5 < float(CFG["side_day_sign_frac"]) <= 1.0
+assert 0.0 < float(CFG["xproduct_day_floor"]) < float(CFG["xproduct_min_corr"])
+assert 0.5 < float(CFG["xproduct_month_min_frac"]) <= 1.0
+assert int(CFG["xproduct_month_min_days"]) >= 2
+ok("config_A6_invariants")
+
+
+# ---- A6 helpers: multi-day synthetic parts (pooled side confirmation) ----
+def part_on(day, share, quote=1000.0):
+    lo, _ = BC.day_bounds_ms(day)
+    p = mkpart(share, quote)
+    p.index = lo + np.arange(1440) * 60000
+    return p
+
+
+def build_month(days, amp, noise, invert=(), first_day=None):
+    """spot = perp share + noise; days in `invert` use the complement (wrong map)."""
+    r = np.random.default_rng(101)
+    sp, pp = [], []
+    for i, d in enumerate(days):
+        a, s = (first_day if (i == 0 and first_day) else (amp, noise))
+        y = np.clip(0.5 + a * np.sin(np.arange(1440) / 7.0 + i * 0.7), 0.02, 0.98)
+        x = (1.0 - y) if d in invert else y
+        sp.append(part_on(d, np.clip(x + r.normal(0, s, 1440), 0.001, 0.999)))
+        pp.append(part_on(d, y))
+    S, P = pd.concat(sp), pd.concat(pp)
+    return {("BTC", "spot"): S, ("BTC", "perpetual"): P,
+            ("XRP", "spot"): S.copy(), ("XRP", "perpetual"): P.copy()}
+
+
+# T22 A6 pooled confirmation PASSES exactly where the retired A5 single-day rule stopped
+# (the real Apr/Jun/Jul failure: noisy FIRST day, clean rest of month).
+days8 = BC.month_days("2026-01")[:8]
+parts_noisy1 = build_month(days8, amp=0.30, noise=0.03, first_day=(0.015, 0.06))
+raises(lambda: BC.side_identify(parts_noisy1, CFG, days8[0]), "ambiguous")   # A5 rule STOPS
+chosen22, ev22 = BC.side_confirm(parts_noisy1, CFG, days8)
+assert chosen22 == BC.PROVISIONAL_SPOT_MAP
+assert ev22["BTC"]["day1_pearson_r"] < float(CFG["side_corr_threshold"])     # day 1 below old thr
+assert ev22["BTC"]["pooled_pearson_r"] >= float(CFG["side_pooled_corr_threshold"])
+assert ev22["BTC"]["pooled_minutes"] == 8 * 1440 and ev22["BTC"]["day_sign_frac"] == 1.0
+assert len(ev22["XRP"]["per_day_pearson_r"]) == 8
+BC.side_contract(chosen22, CFG["spot_side_map"])                             # sealed map agrees
+ok("a6_pooled_side_confirmation_rescues_noisy_day1")
+
+# T23 ADVERSARIAL: inverted spot map across the whole month is still CAUGHT (fail-closed)
+parts_inv = build_month(days8, amp=0.30, noise=0.03, invert=tuple(days8))
+chosen23, ev23 = BC.side_confirm(parts_inv, CFG, days8)
+assert chosen23 == {"0": "sell", "1": "buy"} and ev23["BTC"]["pooled_pearson_r"] < -0.15
+raises(lambda: BC.side_contract(chosen23, CFG["spot_side_map"]), "MISMATCH")
+ok("a6_inverted_map_still_fail_closed")
+
+# T24 ADVERSARIAL: decorrelated (garbled) spot flow -> ambiguous pooled -> STOP
+rg24 = np.random.default_rng(5)
+parts_garb = build_month(days8, amp=0.30, noise=0.03)
+for k in (("BTC", "spot"), ("XRP", "spot")):
+    p = parts_garb[k]
+    p["tbq"] = rg24.random(len(p)) * p["quote"].to_numpy()
+raises(lambda: BC.side_confirm(parts_garb, CFG, days8), "ambiguous pooled")
+ok("a6_garbled_flow_fail_closed")
+
+# T25 ADVERSARIAL: pooled r passes but too many days disagree in sign -> STOP
+days10 = BC.month_days("2026-01")[:10]
+parts_mix = build_month(days10, amp=0.30, noise=0.03, invert=tuple(days10[-3:]))
+raises(lambda: BC.side_confirm(parts_mix, CFG, days10), "day sign agreement")
+ok("a6_day_sign_agreement_fail_closed")
+
+# T26 A6 xproduct per-day tiers: 0.50 <= r < 0.90 passes with soft flag; below floor STOPs
+rg26 = np.random.default_rng(31)
+perp_mid = base_c * (1.0 + rg26.normal(0, 0.00025, nn))
+xs26 = BC.xproduct_check(CFG, mkframe(perp_mid, tc_full), sp_f, "T26")
+assert 0.50 <= xs26["pearson_r"] < 0.90 and xs26["soft_below_target"] is True
+assert BC.xproduct_check(CFG, pp_f, sp_f, "T26b")["soft_below_target"] is False
+raises(lambda: BC.xproduct_check(CFG, pp_uncorr, sp_f, "T26f"), "day floor")
+raises(lambda: BC.xproduct_check(CFG, pp_wide, sp_f, "T26s"), "spread")
+ok("a6_xproduct_day_floor_and_soft_target")
+
+# T27 A6 month-level aggregate gate (median + fraction at target); probe exempt
+def xp_synth(days, vals):
+    return {d: {a: {"pearson_r": vals[i]} for a in ("BTC", "XRP")} for i, d in enumerate(days)}
+
+
+d30 = BC.month_days("2026-01")[:30]                           # 30 days to match the vectors below
+v_ok = [0.98] * 30; v_ok[3] = 0.8993; v_ok[17] = 0.8993      # Aug-like days, 28/30 at target
+m27 = BC.xproduct_month_gate(CFG, xp_synth(d30, v_ok), d30)
+assert m27["BTC"]["aggregate_applies"] is True and m27["BTC"]["frac_at_target"] >= 0.80
+assert m27["BTC"]["soft_days"] == [d30[3], d30[17]] and m27["BTC"]["median_r"] >= 0.90
+v_frac = [0.98] * 20 + [0.88] * 10                            # 10/30 soft -> frac 0.667
+raises(lambda: BC.xproduct_month_gate(CFG, xp_synth(d30, v_frac), d30), "of days")
+raises(lambda: BC.xproduct_month_gate(CFG, xp_synth(d30, [0.89] * 30), d30), "median r")
+m27p = BC.xproduct_month_gate(CFG, xp_synth([DAY], [0.8993]), [DAY])
+assert m27p["BTC"]["aggregate_applies"] is False and m27p["BTC"]["soft_days"] == [DAY]
+ok("a6_xproduct_month_aggregate_gate")
+
+# T28 ADVERSARIAL: 1-minute misalignment and asset swap collapse r below the floor
+sp_shift = sp_f.copy()
+sp_shift["close"] = np.roll(sp_f["close"].to_numpy(), 1)
+raises(lambda: BC.xproduct_check(CFG, pp_f, sp_shift, "T28shift"), "day floor")
+raises(lambda: BC.xproduct_check(CFG, mkframe(perp_c, tc_full), mkframe(base_c[::-1], tc_full), "T28swap"), "day floor")
+ok("a6_misalignment_and_swap_detected")
 
 print("ALL %d TESTS PASS" % N[0])

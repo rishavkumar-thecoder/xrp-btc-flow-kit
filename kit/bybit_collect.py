@@ -397,12 +397,19 @@ def frame_compare(cfg, a, b, tag):
 
 
 def xproduct_check(cfg, perp, spot, tag):
-    """A5 G6b: cross-product SANITY (perp vs spot, same asset, separate matching engines).
+    """A6 G6b per-day tier: cross-product SANITY (perp vs spot, same asset, separate engines).
 
     Spot is exact-verified via G6a dual publication; perp tracking spot statistically +
     perp quote identity (G6c) + unambiguous perp side strings forms the perp integrity
     chain. This is a SANITY gate (not exact) — honestly weaker than an exchange-candle
     cross-check, which is unavailable for 2026 (REST geo-blocked, MT4 klines end 2024).
+
+    A6 two-tier design: the HARD per-day requirement is the catastrophic floor
+    (xproduct_day_floor) plus the spread bounds — mis-parsing/misalignment collapses r
+    toward 0, so detection power is retained. The 0.90 similarity target is a SOFT
+    per-day flag (soft_below_target) and a HARD month-level requirement (median + fraction
+    of days), enforced by xproduct_month_gate(). A5 required every single day >= 0.90,
+    which stopped Aug on r=0.8993 while 121 validated days had min 0.9387.
     """
     mask = (perp["trade_count"].to_numpy() > 0) & (spot["trade_count"].to_numpy() > 0)
     n = int(mask.sum())
@@ -414,12 +421,38 @@ def xproduct_check(cfg, perp, spot, tag):
     med = float(np.median(np.abs(spread))); p99 = float(np.percentile(np.abs(spread), 99))
     rp = np.diff(np.log(cp)); rs = np.diff(np.log(cs))
     r = float(np.corrcoef(rp, rs)[0, 1]) if len(rp) > 2 else float("nan")
-    if not np.isfinite(r) or r < float(cfg["xproduct_min_corr"]):
-        raise RuntimeError("XPRODUCT %s: return corr %.4f < %.2f" % (tag, r, cfg["xproduct_min_corr"]))
+    floor = float(cfg["xproduct_day_floor"]); target = float(cfg["xproduct_min_corr"])
+    if not np.isfinite(r) or r < floor:
+        raise RuntimeError("XPRODUCT %s: return corr %.4f < day floor %.2f" % (tag, r, floor))
     if med > float(cfg["xproduct_max_median_spread_bps"]) or p99 > float(cfg["xproduct_max_p99_spread_bps"]):
         raise RuntimeError("XPRODUCT %s: spread median %.2f p99 %.2f bps exceeds bounds" % (tag, med, p99))
     return dict(common_minutes=n, pearson_r=round(r, 6),
-                median_spread_bps=round(med, 4), p99_spread_bps=round(p99, 4))
+                median_spread_bps=round(med, 4), p99_spread_bps=round(p99, 4),
+                soft_below_target=bool(r < target))
+
+
+def xproduct_month_gate(cfg, xp_stats, days):
+    """A6 G6b month-level aggregate: median r >= target AND >= min_frac of days at target.
+
+    Applies only when the run covers >= xproduct_month_min_days days (a 1-day probe has no
+    distribution to summarise; it is still bound by the per-day floor + spread bounds).
+    Days below target are listed as soft_days (disclosed, not hidden, not fatal per-day).
+    """
+    target = float(cfg["xproduct_min_corr"]); frac_min = float(cfg["xproduct_month_min_frac"])
+    applies = len(days) >= int(cfg["xproduct_month_min_days"])
+    out = {}
+    for asset in ("BTC", "XRP"):
+        rs = [float(xp_stats[d][asset]["pearson_r"]) for d in days]
+        med = float(np.median(rs)); frac = sum(1 for x in rs if x >= target) / len(rs)
+        soft = [d for d in days if float(xp_stats[d][asset]["pearson_r"]) < target]
+        if applies and med < target:
+            raise RuntimeError("XPRODUCT MONTH %s: median r %.4f < %.2f" % (asset, med, target))
+        if applies and frac < frac_min:
+            raise RuntimeError("XPRODUCT MONTH %s: only %.1f%% of days >= %.2f (<%.1f%%)"
+                               % (asset, 100 * frac, target, 100 * frac_min))
+        out[asset] = dict(days=len(rs), median_r=round(med, 6), min_r=round(min(rs), 6),
+                          frac_at_target=round(frac, 4), soft_days=soft, aggregate_applies=applies)
+    return out
 
 
 def _buy_share(part, lo, hi):
@@ -429,7 +462,13 @@ def _buy_share(part, lo, hi):
 
 
 def side_identify(parts, cfg, day):
-    """Pre-registered empirical identification of the numeric SPOT side encoding.
+    """A5 LEGACY single-day identification — retained for regression tests ONLY.
+
+    Superseded by side_confirm() under Amendment A6: one day's correlation is a noisy
+    statistic (XRP day-1 r straddles the 0.30 threshold across months), so it is no
+    longer the production gate. Original A1/A5 docstring follows.
+
+    Pre-registered empirical identification of the numeric SPOT side encoding.
 
     Perp archives carry unambiguous Buy/Sell strings. Spot/perp taker-buy quote shares
     on the same asset are strongly positively correlated minute-to-minute; the inverted
@@ -466,6 +505,71 @@ def side_identify(parts, cfg, day):
     return votes[0], ev
 
 
+def side_confirm(parts, cfg, days):
+    """A6 G4b: POOLED multi-day confirmation of the sealed numeric SPOT side map.
+
+    Same physics as A1 (flipping the map sends share x -> 1-x, so r -> -r exactly), but
+    the statistic is pooled over EVERY common traded minute of the run window instead of
+    one arbitrarily chosen day, and the map is ASSERTED against the sealed cfg map that
+    was identified independently on 5 prior samples (probes #6/#7/#8 + Jan/Feb/Mar/May).
+
+    Fail-closed rules (all must hold, for BOTH assets, agreeing):
+      1. pooled common traded minutes n >= side_min_minutes
+      2. |r_pooled| >= side_pooled_corr_threshold  (ambiguous -> STOP)
+      3. sign vote: r >= +thr -> provisional {0:buy,1:sell}; r <= -thr -> {0:sell,1:buy}
+      4. per-day sign agreement with the pooled sign >= side_day_sign_frac of valid days
+      5. BTC and XRP must vote identically; caller asserts equality with cfg spot_side_map
+    Per-day r values are RECORDED (diagnostics), never used as a hard per-day stop.
+    Schema identification only: no signal, no PnL, no screen — zero strategy spend.
+    """
+    thr = float(cfg["side_pooled_corr_threshold"]); nmin = int(cfg["side_min_minutes"])
+    sfrac_min = float(cfg["side_day_sign_frac"])
+    lo = day_bounds_ms(days[0])[0]; hi = day_bounds_ms(days[-1])[1]
+    ev, votes = {}, []
+    for asset in ("BTC", "XRP"):
+        sp = parts.get((asset, "spot")); pp = parts.get((asset, "perpetual"))
+        if sp is None or pp is None:
+            raise RuntimeError("SIDE CONFIRM: missing parts for %s" % asset)
+        j = pd.concat([_buy_share(sp, lo, hi).rename("spot"),
+                       _buy_share(pp, lo, hi).rename("perp")], axis=1, join="inner").dropna()
+        n = len(j)
+        if n < nmin:
+            raise RuntimeError("SIDE CONFIRM %s: only %d common traded minutes (<%d)" % (asset, n, nmin))
+        r = float(np.corrcoef(j["spot"].to_numpy(), j["perp"].to_numpy())[0, 1])
+        if not np.isfinite(r):
+            raise RuntimeError("SIDE CONFIRM %s: non-finite pooled correlation" % asset)
+        if r >= thr:
+            vote = dict(PROVISIONAL_SPOT_MAP)
+        elif r <= -thr:
+            vote = {"0": "sell", "1": "buy"}
+        else:
+            raise RuntimeError("SIDE CONFIRM %s: ambiguous pooled r=%.4f (|r|<%.2f) — lane STOPS"
+                               % (asset, r, thr))
+        per_day, valid = {}, []
+        for d in days:
+            dlo, dhi = day_bounds_ms(d)
+            jd = pd.concat([_buy_share(sp, dlo, dhi).rename("spot"),
+                            _buy_share(pp, dlo, dhi).rename("perp")], axis=1, join="inner").dropna()
+            rd = None
+            if len(jd) >= 30:
+                v = float(np.corrcoef(jd["spot"].to_numpy(), jd["perp"].to_numpy())[0, 1])
+                if np.isfinite(v):
+                    rd = round(v, 6); valid.append(v)
+            per_day[d] = rd
+        sign = 1.0 if r > 0 else -1.0
+        frac = (sum(1 for v in valid if v * sign > 0) / len(valid)) if valid else 0.0
+        if frac < sfrac_min:
+            raise RuntimeError("SIDE CONFIRM %s: day sign agreement %.3f < %.2f (%d valid days)"
+                               % (asset, frac, sfrac_min, len(valid)))
+        ev[asset] = dict(pooled_minutes=n, pooled_pearson_r=round(r, 6), vote=vote,
+                         day_sign_frac=round(frac, 4), days_valid=len(valid),
+                         day1_pearson_r=per_day[days[0]], per_day_pearson_r=per_day)
+        votes.append(vote)
+    if votes[0] != votes[1]:
+        raise RuntimeError("SIDE CONFIRM: BTC/XRP disagree %r — lane STOPS" % votes)
+    return votes[0], ev
+
+
 def flip_spot_parts(parts):
     """Exact complement flip of taker-buy columns for spot feeds (tbq'=quote-tbq)."""
     for key in list(parts):
@@ -487,6 +591,7 @@ def run(root, month=None, probe=None, cfg=None):
     os.makedirs(root, exist_ok=True)
     raw = os.path.join(root, "raw"); os.makedirs(raw, exist_ok=True)
     rep = dict(lane=cfg["lane"], lineage_tier=cfg["lineage_tier"], zero_strategy_tests=True,
+               gate_design=cfg["gate_design"],
                months={}, sources=[], gates={}, probe=probe, month=month)
     rep["gates"]["G1_engine_sha"] = SG.assert_engine(ENGINE, cfg)
     days = [probe] if probe else month_days(month)
@@ -535,16 +640,23 @@ def run(root, month=None, probe=None, cfg=None):
         print("SOURCE OK %s_%s" % key, flush=True)
     rep["gates"]["G4_schema"] = "PASS"
     # G4b: numeric spot side identification — pre-registered rule, fail-closed, zero strategy spend.
-    chosen, ev = side_identify(parts, cfg, days[0])
+    chosen, ev = side_confirm(parts, cfg, days)
     flipped = chosen != PROVISIONAL_SPOT_MAP
     if flipped:
         flip_spot_parts(parts)
         flip_spot_parts(parts_dual)   # A5: keep both spot publications consistent
     side_contract(chosen, cfg.get("spot_side_map"))
-    rep["side_map"] = dict(day=days[0], provisional=PROVISIONAL_SPOT_MAP, chosen=chosen,
+    rep["side_map"] = dict(rule="A6_pooled", day=days[0], n_days=len(days),
+                           provisional=PROVISIONAL_SPOT_MAP, chosen=chosen,
                            flipped=flipped, sealed_cfg=cfg.get("spot_side_map"), evidence=ev)
-    rep["gates"]["G4b_side_map"] = "PASS (cross-venue taker-flow identification on %s, flipped=%s)" % (days[0], flipped)
-    print("SIDE MAP %s flipped=%s evidence=%s" % (chosen, flipped, ev), flush=True)
+    rep["gates"]["G4b_side_map"] = (
+        "PASS (A6 pooled cross-venue taker-flow confirmation over %d days, |r|>=%.2f, "
+        "day-sign>=%.2f, sealed-map asserted, flipped=%s)" % (
+            len(days), float(cfg["side_pooled_corr_threshold"]),
+            float(cfg["side_day_sign_frac"]), flipped))
+    print("SIDE MAP %s flipped=%s pooled=%s" % (
+        chosen, flipped,
+        {a: (v["pooled_minutes"], v["pooled_pearson_r"], v["day_sign_frac"]) for a, v in ev.items()}), flush=True)
     kls, daystats, frames_of = {}, {}, {}
     for key in cfg["series"]:
         key = tuple(key); frames = []
@@ -578,7 +690,15 @@ def run(root, month=None, probe=None, cfg=None):
                                 frames_of[((asset, "spot"), d)], tag)
             xp_stats.setdefault(d, {})[asset] = xs
             daystats[d]["%s_perpetual" % asset]["xproduct"] = xs
-    rep["gates"]["G6b_xproduct"] = "PASS (perp~spot sanity, r>=%.2f, spread bounds)" % float(cfg["xproduct_min_corr"])
+    xm = xproduct_month_gate(cfg, xp_stats, days)
+    rep["xproduct_month"] = xm
+    rep["gates"]["G6b_xproduct"] = (
+        "PASS (perp~spot sanity: per-day r>=%.2f floor + spread bounds; month median>=%.2f "
+        "and >=%.0f%% of days >=%.2f when n_days>=%d)" % (
+            float(cfg["xproduct_day_floor"]), float(cfg["xproduct_min_corr"]),
+            100.0 * float(cfg["xproduct_month_min_frac"]), float(cfg["xproduct_min_corr"]),
+            int(cfg["xproduct_month_min_days"])))
+    print("XPRODUCT MONTH %s" % json.dumps(xm, sort_keys=True), flush=True)
     # A5 G6c: perp quote identity (foreignNotional == qty*price) enforced per-row in stream_zip.
     for key in cfg["series"]:
         key = tuple(key)

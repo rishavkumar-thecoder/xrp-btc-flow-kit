@@ -69,7 +69,7 @@ jobs:
           PY
           PREFIX=$(cat bybit_prefix.txt)
           python kit/hf_store.py push --local data_bybit/parquet --prefix "$PREFIX" \
-            --message "BY4 collect $MONTH (HASHLOCKED_AT_DOWNLOAD+DUAL_PUB_XCHECK+XPRODUCT_SANITY+QUOTE_IDENTITY)"
+            --message "BY4 collect $MONTH (A6 gates; HASHLOCKED_AT_DOWNLOAD+DUAL_PUB_XCHECK+XPRODUCT_SANITY+QUOTE_IDENTITY)"
           python - <<PY
           import sys; sys.path.insert(0, 'kit')
           import hf_store

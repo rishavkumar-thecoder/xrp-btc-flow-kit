@@ -183,3 +183,68 @@ content; probe#8 prints full daily diagnostics (header/rows/quote) so any dual m
 and fail-closed — no silent tolerance widening. Driver `verify()` updated: gate list + source count
 now `2 + 4·n_days` (probe 6, month 4n+2). Tests **18 → 21** (T19 frame_compare, T20 xproduct,
 T21 config A5). Zero spend, zero months dispatched, no HF push. Seal commit BEFORE probe#8.
+## Amendment A6 — gate DESIGN corrected after 4 knife-edge stops (sealed BEFORE probe#9 / any re-dispatch)
+
+**What happened (full disclosure, nothing hidden).** Probe#8 `50188590040` PASSED and the driver
+auto-dispatched all 8 months. Live GitHub verdicts: **Jan `50188802942` SUCCESS, Feb `50188852528`
+SUCCESS, Mar `50188901614` SUCCESS, May `50189003110` SUCCESS; Apr `50188951812` FAILURE,
+Jun `50189059609` FAILURE, Jul `50189111916` FAILURE, Aug `50189162433` FAILURE.** All four failures
+died in step 7 (`Collect BY4`) **before** the HF-push step (skipped) — no partial pushes, no market
+bytes on the laptop, zero strategy spend, engine frozen, canonical prefixes untouched.
+
+**Root cause — a fragile statistic, NOT a data-integrity failure.** Job logs:
+- Apr: `SIDE IDENT XRP: ambiguous r=0.2964 (|r|<0.30)` (2026-04-01)
+- Jun: `SIDE IDENT XRP: ambiguous r=0.2344` (2026-06-01)
+- Jul: `SIDE IDENT XRP: ambiguous r=0.2881` (2026-07-01)
+- Aug: parsed all 4 feeds, **passed** G4b (BTC r=0.5119, XRP r=0.3413), then
+  `XPRODUCT XRP@2026-08-01: return corr 0.8993 < 0.90` — a **0.0007** miss.
+
+Both thresholds had been calibrated on ONE probe day (2026-01-01) and then applied as hard
+per-day/per-month stops. Evidence from the 4 A5-validated months (**121 days**, reports downloaded,
+`bybit_a6_evidence.json`):
+- XRP day-1 side r in PASSING months: 0.3151 / 0.3804 / 0.3833 / 0.3620; in FAILING months:
+  0.2964 / 0.2344 / 0.2881. **The 0.30 threshold sits inside the noise band** → a coin flip.
+- Cross-product per-day r over 121 days: BTC min 0.9539 / median 0.9943; XRP min 0.9387 /
+  median 0.9849; **zero** days below 0.90. Aug-1's 0.8993 is a mild low-flow outlier, not a mis-parse.
+- Spot dual-publication max relative difference over all 121 days = **2.2e-16** (float epsilon) —
+  the exact integrity check never wavered.
+
+**A6 rules (pre-registered here BEFORE any re-dispatch; fail-closed; zero strategy spend).**
+1. **G4b — pooled confirmation + sealed-map assertion.** The spot map is now **SEALED** in cfg as
+   `{0:buy, 1:sell}`, established by 5 independent identifications (probes #6/#7/#8 + Jan/Feb/Mar/May
+   monthly runs, all `flipped=False`). Each run must CONFIRM it: Pearson r between spot and perp
+   taker-buy-quote shares **pooled over every common traded minute of the run window** (n ≥ 600),
+   `|r_pooled| ≥ 0.15`, sign vote must agree between BTC and XRP, **per-day sign agreement ≥ 80%** of
+   valid days, and the resulting map must equal the sealed map (`side_contract`, mismatch → STOP).
+   Per-day r values are recorded as diagnostics; no single day can stop the lane. The retired A5
+   single-day function is retained ONLY for regression tests.
+2. **G6b — two-tier cross-product.** Per-day HARD: `r ≥ 0.50` (catastrophic-misparse floor) plus the
+   UNCHANGED spread bounds (median ≤ 25 bps, p99 ≤ 150 bps) and ≥ 600 common minutes. Days with
+   `0.50 ≤ r < 0.90` are flagged `soft_below_target` and listed in `xproduct_month.soft_days`
+   (disclosed, not hidden). Month-level HARD (when n_days ≥ 7): **median r ≥ 0.90** AND
+   **≥ 80% of days ≥ 0.90**, per asset. A 1-day probe has no distribution, so only the per-day tier
+   applies (stated explicitly in the report).
+3. **Unchanged:** G1 engine sha, G2 scope, G3 allowlist, G4 schema, G5 1440-minute grid,
+   **G6a exact spot dual-publication**, G6c perp quote identity, G7 parquet round-trip + sha256,
+   hash-locking at download, HF prefix isolation, lineage tier, one-shot discipline, UNSPENT status.
+
+**This is a relaxation of the per-day 0.90 requirement and of single-day side identification — said
+plainly.** It is justified because those two statistics were being used as integrity gates while
+actually measuring day-to-day market noise. Detection power is preserved and **proven offline**:
+T23 inverted map across a month → pooled r < −0.15 → sealed-map MISMATCH → STOP;
+T24 garbled/decorrelated spot flow → ambiguous pooled → STOP;
+T25 pooled r passes but 3/10 days inverted → day-sign agreement 0.70 → STOP;
+T26 r below the 0.50 floor → STOP, spread violation → STOP;
+T28 **1-minute misalignment** and **asset swap** → r collapses below the floor → STOP.
+T22 reproduces the exact Apr/Jun/Jul situation (noisy first day, clean month): the A5 rule STOPS,
+the A6 pooled rule PASSES with the correct map. Tests **21 → 28**, all pass before any network.
+
+**Re-validation plan (homogeneous standard).** After sealing this amendment: probe#9 on 2026-01-01
+(no HF push), then **all 8 months re-dispatched under A6** so the whole BY4 dataset is validated by
+ONE rule set. Jan/Feb/Mar/May are re-validated, not distrusted: their A5 reports are preserved and
+the A6 run must reproduce **byte-identical parquet** (`parquet.sha256` equality asserted by the A6
+driver) — proving the amendment changed gates only, never the reconstruction. Apr/Jun/Jul/Aug get
+their first complete validation. No auto-retry on failure; a failure stops the lane for open triage.
+
+**Spend accounting unchanged:** BY4 remains a NEW, UNSPENT feed layer. No census/screen/challenger
+is evaluated; Jan–Aug BN4 spend, the July lane, the Dec forward window and the recorder are untouched.
