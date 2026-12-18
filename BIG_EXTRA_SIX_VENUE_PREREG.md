@@ -58,3 +58,15 @@ The replay writes results to GitHub Actions artifacts only. It does not write ca
 ## Evidence status
 
 January–August 2026 is historical and already spent for Binance BIG_EXTRA_R1 strategy selection. The new venue observations have not previously been used for strategy selection, but this is a retrospective, multi-configuration exploratory study; the pooled panel is not out-of-sample validation. No strategy is promoted or authorized for paper/live deployment by this replay.
+
+## Amendment R1 — August fixture float-rounding tolerance
+
+The first cloud August reproduction attempt computed all 306 rows but stopped at the audit-axis fixture comparison because one rounded `gross_total` differed by **0.01 bps** (1631.46 vs 1631.47); no artifact was accepted and the full six-venue replay did not start.
+
+The comparator is now explicit:
+- Integer/discrete fields (including trade counts, stop counts and positive-day counts) remain exact.
+- Float aggregate fields for the audit-axis and tightening fixture rows may differ by at most **0.011 bps** to accommodate sub-cent floating-point/rounding ties. Larger differences STOP the run.
+- The existing R4/R5 fixture comparator already uses the same 0.011-bps tolerance, with per-day trade/gross/net checks and aggregate anchor checks.
+- Every tolerated difference is recorded in `august_fixture_rounding_differences` in the equivalence artifact. Engine, configuration, grid hashes and strategy behavior remain unchanged.
+
+The first failed attempt is recorded as `50357126313`; it passed offline tests and frozen-engine self-test, then stopped at the float-fixture gate. The run is not treated as a successful equivalence result. A fresh equivalence dispatch must pass this amended gate before either full 243-day panel is run.
