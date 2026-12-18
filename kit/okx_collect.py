@@ -1208,6 +1208,16 @@ def diag_run(root, day, feedkey, cfg=None):
             alt = part0.reindex(grid).fillna(0.0)[["vol", "quote"]]
             alt["quote"] = alt["quote"] * float(feed["ctval"])
         rep["source_breakdown"] = src_tot
+        zpos = np.flatnonzero(ours["trades"].to_numpy() == 0)
+        co = cand.reindex(grid)
+        rep["n_zero_trade_minutes"] = int(len(zpos))
+        rep["zero_trade_minutes"] = [
+            dict(ts_ms=int(grid[p]),
+                 iso=datetime.datetime.fromtimestamp(int(grid[p]) / 1000, datetime.timezone.utc).isoformat(),
+                 official_vol=float(off["vol"].iloc[p]), official_quote=float(off["quote"].iloc[p]),
+                 official_o=float(co["o"].iloc[p]), official_h=float(co["h"].iloc[p]),
+                 official_l=float(co["l"].iloc[p]), official_c=float(co["c"].iloc[p]))
+            for p in zpos[:20]]
         if ids:
             allids = np.concatenate(ids)
             uniq, cnt = np.unique(allids, return_counts=True)
