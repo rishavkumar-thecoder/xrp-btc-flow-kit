@@ -275,4 +275,55 @@ with tempfile.TemporaryDirectory() as td:
     assert abs(m0["vol"] - (0.000101 + 0.000095)) < 1e-12
 ok("spot_positional_stream_zip")
 
+# T19 A5 dual-publication exact frame comparison (fail-closed on any minute mismatch)
+part_t = BC.agg_part(np.array([LO + 1000, LO + 61000], dtype="int64"),
+                     np.array([True, False]), np.array([1.0, 2.0]), np.array([100.0, 101.0]), 0)
+fa, _ = BC.day_frame(part_t, DAY)
+fb = fa.copy()
+s19 = BC.frame_compare(CFG, fa, fb, "T19")
+assert s19["minutes"] == 1440 and s19["max_price_rel"] == 0.0 and s19["max_taker_rel"] == 0.0
+fc = fa.copy(); fc.loc[5, "close"] = float(fc.loc[5, "close"]) * 1.000001
+raises(lambda: BC.frame_compare(CFG, fa, fc, "T19p"), "DUAL PRICE")
+fd = fa.copy(); fd.loc[5, "volume"] = float(fd.loc[5, "volume"]) + 1.0
+raises(lambda: BC.frame_compare(CFG, fa, fd, "T19v"), "DUAL VOL")
+fe = fa.copy(); fe.loc[5, "trade_count"] = int(fe.loc[5, "trade_count"]) + 1
+raises(lambda: BC.frame_compare(CFG, fa, fe, "T19c"), "DUAL COUNT")
+ok("dual_publication_frame_compare")
+
+# T20 A5 cross-product sanity gate (perp vs spot): pass / corr-fail / spread-fail / overlap-fail
+rng = np.random.default_rng(7)
+nn = 1440
+base_c = 100.0 * np.exp(np.cumsum(rng.normal(0, 0.0005, nn)))
+perp_c = base_c * (1.0 + rng.normal(0, 0.00005, nn))   # ~0.5bps noise, highly correlated (r~0.99)
+
+
+def mkframe(close, tc):
+    g = LO + np.arange(nn) * 60000
+    return pd.DataFrame({"open_time_ms": g, "open": close, "high": close, "low": close,
+                         "close": close, "volume": np.ones(nn), "close_time_ms": g + 59999,
+                         "quote_volume": close, "trade_count": tc,
+                         "taker_buy_base_volume": np.ones(nn) * 0.5,
+                         "taker_buy_quote_volume": close * 0.5})
+
+
+tc_full = np.ones(nn, dtype="int64")
+sp_f = mkframe(base_c, tc_full); pp_f = mkframe(perp_c, tc_full)
+xs20 = BC.xproduct_check(CFG, pp_f, sp_f, "T20")
+assert xs20["common_minutes"] == nn and xs20["pearson_r"] > 0.90
+pp_uncorr = mkframe(100.0 * np.exp(np.cumsum(rng.normal(0, 0.0005, nn))), tc_full)
+raises(lambda: BC.xproduct_check(CFG, pp_uncorr, sp_f, "T20r"), "XPRODUCT")
+pp_wide = mkframe(base_c * 1.05, tc_full)   # 500bps spread, corr fine -> spread fail
+raises(lambda: BC.xproduct_check(CFG, pp_wide, sp_f, "T20s"), "XPRODUCT")
+tc_sparse = np.zeros(nn, dtype="int64"); tc_sparse[:10] = 1
+raises(lambda: BC.xproduct_check(CFG, mkframe(perp_c, tc_sparse), sp_f, "T20n"), "XPRODUCT")
+ok("xproduct_sanity_gate")
+
+# T21 A5 config invariants + daily-spot host still within Bybit-only allowlist
+assert CFG["gate_design"] == "A5"
+assert "spot_daily_url" in CFG and "{day}" in CFG["spot_daily_url"]
+assert "DUAL_PUB_XCHECK" in CFG["lineage_tier"] and "REST_XCHECK" not in CFG["lineage_tier"]
+SG.assert_host(CFG["spot_daily_url"].format(symbol="BTCUSDT", day="2026-01-01"), CFG)
+assert float(CFG["xproduct_min_corr"]) >= 0.8 and int(CFG["xproduct_min_minutes"]) >= 600
+ok("config_A5_invariants")
+
 print("ALL %d TESTS PASS" % N[0])

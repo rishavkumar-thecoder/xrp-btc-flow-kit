@@ -149,3 +149,37 @@ fail-closed only if ALL candidates fail; the working base is recorded per feed-d
 and an independent BULK kline-archive cross-check (public.bybit.com, reachable) will be
 pre-registered before proceeding — no silent downgrade of the integrity gate. Tests stay 18
 (T1 allowlist extended). Zero spend, zero months dispatched, no HF push.
+
+## Amendment A5 — REST geo-blocked + bulk klines unavailable; revised independent gates (sealed BEFORE probe#8)
+Probe#7 `50186245439`: ALL 4 feeds parsed again, **G4b PASSED** (map {0:buy,1:sell},
+BTC r=0.517 / XRP r=0.315, flipped=False), then **G6 REST failed on BOTH candidate domains**
+(`REST ALL CANDIDATES FAILED BTCUSDT 2026-01-01: HTTP Error 403`). Root cause: Bybit geo-blocks
+US datacenter IPs; GitHub runners are US Azure, so browser headers cannot help. The A4-named
+contingency (independent BULK kline-archive cross-check) was then verified via **metadata-only**
+index/HEAD probes (zero market-data bytes on laptop):
+- `kline_for_metatrader4/BTCUSDT/` = 2020–2024 only; `XRPUSDT/` = 2021–2024 only → **NO 2026 klines**.
+- `premium_index/BTCUSDT/` and `/XRPUSDT/` → **404** (no USDT-symbol premium archive).
+- `trading/{SYM}/` perp archives are **DAILY-ONLY** (no second publication).
+- **KEY**: `spot/{SYM}/` publishes **TWO independent artifacts** — monthly dash
+  (`BTCUSDT-2026-01.csv.gz`) AND daily underscore (`BTCUSDT_2026-01-01.csv.gz`), every day Jan–Dec 2026.
+
+**Revised G6 (fail-closed, self-contained within Bybit hosts — lane isolation preserved):**
+- **G6a DUAL_PUB (SPOT, exact)**: reconstruct klines independently from the monthly AND the daily
+  spot publications; `frame_compare` requires identical trade_count and OHLC rel ≤ 1e-9,
+  volume/turnover/taker rel ≤ 1e-6 on **all 1440 minutes/day**. Two separately published artifacts
+  → catches file corruption, day-boundary errors, chunk-merge bugs, truncation.
+- **G6b XPRODUCT (all feeds, SANITY — not exact)**: perp vs spot same-asset on common traded minutes
+  (n ≥ 600): 1m log-return Pearson r ≥ 0.90, median |spread| ≤ 25 bps, p99 ≤ 150 bps. Spot is
+  G6a-exact-verified, so perp inherits an integrity chain (separate matching engines).
+- **G6c QUOTE_IDENTITY (perp)**: foreignNotional == qty×price per-row (rel ≤ 1e-6), already enforced
+  in `stream_zip`, now surfaced as a named gate.
+- G1–G5, G7, G4b unchanged. `rest_day`/`rest_compare` retained (offline T7) but no longer called.
+
+**HONEST lineage downgrade**: tier = `HASHLOCKED_AT_DOWNLOAD+DUAL_PUB_XCHECK+XPRODUCT_SANITY+QUOTE_IDENTITY`,
+explicitly **below** Binance Vision `LINEAGE_EXACT` and **below** the original REST-exact design.
+There is NO exchange-candle-engine exact cross-check for 2026 (unavailable); residual risk disclosed.
+**Known risk**: daily spot file (≈1.4 MB) vs monthly-per-day (≈5 MB) size gap may indicate differing
+content; probe#8 prints full daily diagnostics (header/rows/quote) so any dual mismatch is informative
+and fail-closed — no silent tolerance widening. Driver `verify()` updated: gate list + source count
+now `2 + 4·n_days` (probe 6, month 4n+2). Tests **18 → 21** (T19 frame_compare, T20 xproduct,
+T21 config A5). Zero spend, zero months dispatched, no HF push. Seal commit BEFORE probe#8.

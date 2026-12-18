@@ -360,6 +360,68 @@ def rest_compare(cfg, ours, rest_rows, tag):
     return dict(minutes=len(rest_traded), max_price_rel=mp, max_volume_rel=mv, max_turnover_rel=mt)
 
 
+def frame_compare(cfg, a, b, tag):
+    """A5 G6a: exact comparison of two independently published reconstructions (1440 min).
+
+    Used for SPOT monthly-vs-daily dual publication. Fail-closed on any minute mismatch.
+    """
+    tol = cfg["rest_tolerances"]
+    if len(a) != 1440 or len(b) != 1440:
+        raise RuntimeError("DUAL LEN %s: %d vs %d" % (tag, len(a), len(b)))
+    if not (a["open_time_ms"].to_numpy() == b["open_time_ms"].to_numpy()).all():
+        raise RuntimeError("DUAL GRID %s: minute grids differ" % tag)
+    if not (a["trade_count"].to_numpy() == b["trade_count"].to_numpy()).all():
+        raise RuntimeError("DUAL COUNT %s: trade_count mismatch" % tag)
+    mp = mv = mt = mk = 0.0
+    for col in ("open", "high", "low", "close"):
+        x = a[col].to_numpy(); y = b[col].to_numpy()
+        d = np.abs(x - y) / np.maximum(np.abs(x), 1e-12)
+        mp = max(mp, float(d.max()))
+        if (d > float(tol["price_rel"])).any():
+            raise RuntimeError("DUAL PRICE %s col %s max rel %.3g" % (tag, col, d.max()))
+    for col, key in (("volume", "volume_rel"), ("quote_volume", "turnover_rel"),
+                     ("taker_buy_base_volume", "volume_rel"), ("taker_buy_quote_volume", "turnover_rel")):
+        x = a[col].to_numpy(); y = b[col].to_numpy()
+        d = np.abs(x - y) / np.maximum(np.abs(x), 1e-12)
+        m = float(d.max())
+        if col == "volume":
+            mv = max(mv, m)
+        elif col == "quote_volume":
+            mt = max(mt, m)
+        else:
+            mk = max(mk, m)
+        if (d > float(tol[key])).any():
+            raise RuntimeError("DUAL VOL %s col %s max rel %.3g" % (tag, col, m))
+    return dict(minutes=1440, max_price_rel=mp, max_volume_rel=mv,
+                max_turnover_rel=mt, max_taker_rel=mk)
+
+
+def xproduct_check(cfg, perp, spot, tag):
+    """A5 G6b: cross-product SANITY (perp vs spot, same asset, separate matching engines).
+
+    Spot is exact-verified via G6a dual publication; perp tracking spot statistically +
+    perp quote identity (G6c) + unambiguous perp side strings forms the perp integrity
+    chain. This is a SANITY gate (not exact) — honestly weaker than an exchange-candle
+    cross-check, which is unavailable for 2026 (REST geo-blocked, MT4 klines end 2024).
+    """
+    mask = (perp["trade_count"].to_numpy() > 0) & (spot["trade_count"].to_numpy() > 0)
+    n = int(mask.sum())
+    if n < int(cfg["xproduct_min_minutes"]):
+        raise RuntimeError("XPRODUCT %s: only %d common traded minutes (<%d)" % (
+            tag, n, cfg["xproduct_min_minutes"]))
+    cp = perp["close"].to_numpy()[mask]; cs = spot["close"].to_numpy()[mask]
+    spread = (cp - cs) / cs * 1e4
+    med = float(np.median(np.abs(spread))); p99 = float(np.percentile(np.abs(spread), 99))
+    rp = np.diff(np.log(cp)); rs = np.diff(np.log(cs))
+    r = float(np.corrcoef(rp, rs)[0, 1]) if len(rp) > 2 else float("nan")
+    if not np.isfinite(r) or r < float(cfg["xproduct_min_corr"]):
+        raise RuntimeError("XPRODUCT %s: return corr %.4f < %.2f" % (tag, r, cfg["xproduct_min_corr"]))
+    if med > float(cfg["xproduct_max_median_spread_bps"]) or p99 > float(cfg["xproduct_max_p99_spread_bps"]):
+        raise RuntimeError("XPRODUCT %s: spread median %.2f p99 %.2f bps exceeds bounds" % (tag, med, p99))
+    return dict(common_minutes=n, pearson_r=round(r, 6),
+                median_spread_bps=round(med, 4), p99_spread_bps=round(p99, 4))
+
+
 def _buy_share(part, lo, hi):
     p = part[(part.index >= lo) & (part.index < hi)]
     p = p[p["quote"] > 0]
@@ -434,6 +496,7 @@ def run(root, month=None, probe=None, cfg=None):
     rep["gates"]["G3_allowlist"] = "PASS (every URL + redirect checked)"
     lo_m, hi_m = month_bounds_ms(probe[:7] if probe else month)
     parts = {tuple(k): None for k in cfg["series"]}
+    parts_dual = {tuple(k): None for k in cfg["series"]}   # A5: spot DAILY second publication
     feed_of = {(f["asset"], f["market"]): f for f in cfg["feeds"]}
     for key in cfg["series"]:
         key = tuple(key); f = feed_of[key]
@@ -441,7 +504,7 @@ def run(root, month=None, probe=None, cfg=None):
             ym = probe[:7] if probe else month
             url = cfg["spot_url"].format(symbol=f["symbol"], month=ym)
             dest = os.path.join(raw, os.path.basename(url))
-            st = download(url, dest, cfg); st["feed"] = "%s_%s" % key
+            st = download(url, dest, cfg); st["feed"] = "%s_%s" % key; st["pub"] = "monthly"
             stats = {}; part = stream_zip(dest, f["symbol"], lo_m, hi_m, cfg, stats, side_map=PROVISIONAL_SPOT_MAP)
             st.update(stats); rep["sources"].append(st)
             if probe:
@@ -449,6 +512,16 @@ def run(root, month=None, probe=None, cfg=None):
                 part = part[(part.index >= dlo) & (part.index < dhi)]
             parts[key] = merge_parts(parts[key], part)
             os.remove(dest)
+            # A5 G6a: independent DAILY spot publication (second artifact) for exact dual-pub xcheck.
+            for d in days:
+                durl = cfg["spot_daily_url"].format(symbol=f["symbol"], day=d)
+                ddest = os.path.join(raw, os.path.basename(durl))
+                dst = download(durl, ddest, cfg); dst["feed"] = "%s_%s_dual" % key; dst["pub"] = "daily"; dst["day"] = d
+                dstats = {}; dlo, dhi = day_bounds_ms(d)
+                dpart = stream_zip(ddest, f["symbol"], dlo, dhi, cfg, dstats, side_map=PROVISIONAL_SPOT_MAP)
+                dst.update(dstats); rep["sources"].append(dst)
+                parts_dual[key] = merge_parts(parts_dual[key], dpart)
+                os.remove(ddest)
         else:
             for d in days:
                 url = cfg["trading_url"].format(symbol=f["symbol"], day=d)
@@ -466,26 +539,55 @@ def run(root, month=None, probe=None, cfg=None):
     flipped = chosen != PROVISIONAL_SPOT_MAP
     if flipped:
         flip_spot_parts(parts)
+        flip_spot_parts(parts_dual)   # A5: keep both spot publications consistent
     side_contract(chosen, cfg.get("spot_side_map"))
     rep["side_map"] = dict(day=days[0], provisional=PROVISIONAL_SPOT_MAP, chosen=chosen,
                            flipped=flipped, sealed_cfg=cfg.get("spot_side_map"), evidence=ev)
     rep["gates"]["G4b_side_map"] = "PASS (cross-venue taker-flow identification on %s, flipped=%s)" % (days[0], flipped)
     print("SIDE MAP %s flipped=%s evidence=%s" % (chosen, flipped, ev), flush=True)
-    kls, daystats = {}, {}
+    kls, daystats, frames_of = {}, {}, {}
     for key in cfg["series"]:
         key = tuple(key); frames = []
         for d in days:
             df, st = day_frame(parts[key], d)
-            tag = "%s_%s@%s" % (key[0], key[1], d)
-            rst = {}
-            st["rest"] = rest_compare(cfg, df, rest_day(cfg, feed_of[key], d, rst), tag)
-            st["rest_base_used"] = rst.get("rest_base_used")
+            frames_of[(key, d)] = df
             daystats.setdefault(d, {})["%s_%s" % key] = st
             frames.append(df)
         kls[key] = pd.concat(frames, ignore_index=True)
         print("FEED OK %s_%s days=%d" % (key[0], key[1], len(days)), flush=True)
     rep["gates"]["G5_grid"] = "PASS (%d days x 1440 x 4)" % len(days)
-    rep["gates"]["G6_rest_xcheck"] = "PASS (full coverage, all minutes)"
+    # A5 G6a: SPOT exact dual-publication cross-check (monthly vs independently published daily).
+    dual_stats = {}
+    for key in cfg["series"]:
+        key = tuple(key)
+        if feed_of[key]["archive"] != "spot_monthly":
+            continue
+        for d in days:
+            df_dual, _ = day_frame(parts_dual[key], d)
+            tag = "%s_%s@%s" % (key[0], key[1], d)
+            cs = frame_compare(cfg, frames_of[(key, d)], df_dual, tag)
+            dual_stats.setdefault(d, {})["%s_%s" % key] = cs
+            daystats[d]["%s_%s" % key]["dual_pub"] = cs
+    rep["gates"]["G6a_dual_pub"] = "PASS (spot monthly==daily, all 1440 min, exact)"
+    # A5 G6b: cross-product sanity (perp vs spot, same asset; spot is dual-pub-exact-verified).
+    xp_stats = {}
+    for asset in ("BTC", "XRP"):
+        for d in days:
+            tag = "%s@%s" % (asset, d)
+            xs = xproduct_check(cfg, frames_of[((asset, "perpetual"), d)],
+                                frames_of[((asset, "spot"), d)], tag)
+            xp_stats.setdefault(d, {})[asset] = xs
+            daystats[d]["%s_perpetual" % asset]["xproduct"] = xs
+    rep["gates"]["G6b_xproduct"] = "PASS (perp~spot sanity, r>=%.2f, spread bounds)" % float(cfg["xproduct_min_corr"])
+    # A5 G6c: perp quote identity (foreignNotional == qty*price) enforced per-row in stream_zip.
+    for key in cfg["series"]:
+        key = tuple(key)
+        if feed_of[key]["archive"] == "trading_daily":
+            assert any(s.get("feed") == "%s_%s" % key and "notional_rel_diff" in s for s in rep["sources"]), \
+                "G6c: perp notional identity not recorded for %s_%s" % key
+    rep["gates"]["G6c_quote_identity"] = "PASS (perp foreignNotional==qty*price, rel<=1e-6)"
+    rep["dual_pub"] = dual_stats
+    rep["xproduct"] = xp_stats
     rep["days"] = daystats
     pp = os.path.join(root, "parquet", "flow_bybit_%s.parquet" % (probe or month))
     pinfo = PQ.pack(kls, pp)
