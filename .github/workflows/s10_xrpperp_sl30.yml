@@ -1,0 +1,205 @@
+name: s10-xrpperp-sl30
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Run S10_K3_TH5 Binance XRP-perp ONLY (fixed SL 30 bps + 60 bps ref, Jan-Aug 2026)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          python - << 'PY'
+          import calendar, datetime, json, os, sys
+          import numpy as np, pandas as pd
+          from huggingface_hub import hf_hub_download
+
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+          repo = os.environ["HF_DATASET_REPO"]
+          tok = os.environ["HF_TOKEN"]
+          months = [f"2026-{m:02d}" for m in range(1, 9)]
+
+          parts = []
+          for ym in months:
+              fp = hf_hub_download(repo_id=repo, filename=f"parquet/flow_{ym}.parquet",
+                                   repo_type="dataset", token=tok)
+              df = pd.read_parquet(fp)
+              sub = df[(df["asset"] == "XRP") & (df["market"] == "perpetual")].copy()
+              print(f"Loaded {ym}: xrp_perp rows={len(sub)}", flush=True)
+              parts.append(sub)
+
+          xrp = pd.concat(parts, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+          # Full Jan-Aug 2026 minute grid (243 days)
+          all_days = []
+          for ym in months:
+              y, m = int(ym[:4]), int(ym[5:7])
+              nd = calendar.monthrange(y, m)[1]
+              for d in range(1, nd + 1):
+                  all_days.append(f"{y:04d}-{m:02d}-{d:02d}")
+
+          day_ts = []
+          for d in all_days:
+              dt = datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+              t0 = int(dt.timestamp() * 1000)
+              day_ts.append(t0 + np.arange(1440, dtype="int64") * 60_000)
+          grid_ts = np.concatenate(day_ts)
+          ts_idx = pd.Index(grid_ts, name="open_time_ms")
+          ref = xrp.set_index("open_time_ms").reindex(ts_idx)
+
+          O = ref["open"].to_numpy(dtype=np.float64)
+          H = ref["high"].to_numpy(dtype=np.float64)
+          L = ref["low"].to_numpy(dtype=np.float64)
+          C = ref["close"].to_numpy(dtype=np.float64)
+          qv = np.nan_to_num(ref["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbq = np.nan_to_num(ref["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          nan_px = int(np.sum(~np.isfinite(O)))
+          print(f"Grid: {len(all_days)} days, {len(grid_ts)} mins, nan_open={nan_px}", flush=True)
+
+          # Single-feed (XRP perpetual ONLY): shape (n, 1)
+          buy = tbq[:, None]
+          sell = np.maximum(0.0, qv - tbq)[:, None]
+
+          # S10_K3_TH5 using frozen engine ratio + lagdiff
+          rat = A.ratio(buy, sell, 10)
+          chg = A.lagdiff(rat, 3)
+          dn = np.all(chg <= -0.05, axis=1)
+          up = np.all(chg >= 0.05, axis=1)
+          prev_dn = np.concatenate([[False], dn[:-1]])
+          prev_up = np.concatenate([[False], up[:-1]])
+          fdn = dn & (~prev_dn)
+          fup = up & (~prev_up)
+          exs = up
+          exl = dn
+          print(f"Signals: fup={int(fup.sum())} fdn={int(fdn.sum())}", flush=True)
+
+          def sim_fixed_sl(side, sl_bps):
+              init_frac = sl_bps / 1e4
+              trades = []
+              for i, d in enumerate(all_days):
+                  lo, hi = i * 1440, (i + 1) * 1440
+                  t = lo
+                  while t < hi - 1:
+                      s = 0
+                      if fdn[t] and side in ("both", "short"):
+                          s = -1
+                      elif fup[t] and side in ("both", "long"):
+                          s = 1
+                      if s == 0:
+                          t += 1
+                          continue
+                      e = t + 1
+                      if not (np.isfinite(O[e]) and O[e] > 0):
+                          t += 1
+                          continue
+                      ep = float(O[e])
+                      sp = ep * (1.0 + init_frac) if s == -1 else ep * (1.0 - init_frac)
+                      ex = exs if s == -1 else exl
+                      xb = hi - 1
+                      xp = float(C[hi - 1]) if np.isfinite(C[hi - 1]) else ep
+                      reason = "end"
+                      j = e
+                      while j < hi:
+                          if not np.isfinite(O[j]):
+                              j += 1
+                              continue
+                          if s == -1 and H[j] >= sp:
+                              xp = float(max(sp, O[j]))
+                              xb = j
+                              reason = "stop"
+                              break
+                          if s == 1 and L[j] <= sp:
+                              xp = float(min(sp, O[j]))
+                              xb = j
+                              reason = "stop"
+                              break
+                          if j < hi - 1 and ex[j] and np.isfinite(O[j + 1]):
+                              xp = float(O[j + 1])
+                              xb = j + 1
+                              reason = "signal"
+                              break
+                          j += 1
+                      gross = s * (xp - ep) / ep * 1e4
+                      trades.append(dict(day=d, side=s, gross=gross, hold=xb - e, reason=reason))
+                      t = xb
+              return trades
+
+          def summarize(trades, sl_bps, side):
+              day_net13 = {d: 0.0 for d in all_days}
+              for tr in trades:
+                  n13 = tr["gross"] - 2.6
+                  n50 = tr["gross"] - 10.0
+                  tr["_n13"] = n13
+                  tr["_n50"] = n50
+                  day_net13[tr["day"]] += n13
+              d_arr = np.array([day_net13[d] for d in all_days], dtype=np.float64)
+              gross = float(sum(tr["gross"] for tr in trades))
+              net13 = float(sum(tr["_n13"] for tr in trades))
+              net50 = float(sum(tr["_n50"] for tr in trades))
+              best_t = max((tr["_n13"] for tr in trades), default=0.0)
+              ex_bt = net13 - best_t
+              cum = np.cumsum(d_arr)
+              peak = np.maximum.accumulate(np.concatenate([[0.0], cum]))[1:]
+              dd = float(np.max(peak - cum)) if len(cum) else 0.0
+              sd = float(np.std(d_arr, ddof=1)) if len(d_arr) > 1 else 0.0
+              sharpe = float((np.mean(d_arr) / sd) * np.sqrt(365.0)) if sd > 0 else 0.0
+              by_month = {}
+              for d, v in day_net13.items():
+                  ym = d[:7]
+                  by_month[ym] = by_month.get(ym, 0.0) + v
+              by_month = {k: round(v, 2) for k, v in sorted(by_month.items())}
+              stops = sum(1 for tr in trades if tr["reason"] == "stop")
+              wins = sum(1 for tr in trades if tr["_n13"] > 0)
+              return dict(
+                  config="S10_K3_TH5_XRPPERP_ONLY",
+                  sl_bps=sl_bps, side=side,
+                  trades=len(trades), stops=stops,
+                  stop_rate=round(stops / len(trades), 4) if trades else 0.0,
+                  avg_hold_min=round(float(np.mean([tr["hold"] for tr in trades])) if trades else 0.0, 1),
+                  win_rate_net13=round(wins / len(trades), 4) if trades else 0.0,
+                  gross_total=round(gross, 2), net13_total=round(net13, 2), net50_total=round(net50, 2),
+                  ex_best_trade_net13=round(ex_bt, 2), max_dd_net13=round(dd, 2),
+                  ret_to_dd=round(net13 / dd, 2) if dd > 0 else 0.0,
+                  worst_day_net13=round(float(np.min(d_arr)) if len(d_arr) else 0.0, 2),
+                  sharpe=round(sharpe, 2),
+                  months_pos=sum(1 for v in by_month.values() if v > 0),
+                  months_total=len(by_month),
+                  by_month=by_month,
+              )
+
+          rows = []
+          for sl in (30.0, 60.0):
+              for side in ("both", "long", "short"):
+                  tr = sim_fixed_sl(side, sl)
+                  r = summarize(tr, sl, side)
+                  rows.append(r)
+                  print(f"SL={sl:.0f} {side:5s}: tr={r['trades']} stp={r['stops']} WR={r['win_rate_net13']*100:.1f}% "
+                        f"gross={r['gross_total']} n13={r['net13_total']} n50={r['net50_total']} "
+                        f"exBT={r['ex_best_trade_net13']} DD={r['max_dd_net13']} mo={r['months_pos']}/8", flush=True)
+
+          os.makedirs("out_s10", exist_ok=True)
+          with open("out_s10/s10_xrpperp_sl30_summary.json", "w") as f:
+              json.dump({"days": len(all_days), "nan_open": nan_px, "fup": int(fup.sum()), "fdn": int(fdn.sum()), "rows": rows}, f, indent=2)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s10-xrpperp-sl30-results
+          path: out_s10/s10_xrpperp_sl30_summary.json
+          retention-days: 14
