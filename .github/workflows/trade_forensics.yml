@@ -1,0 +1,38 @@
+name: trade-forensics
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  forensics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Offline self-test
+        run: python kit/trade_forensics.py --engine engine/analyze_locked.py --selftest
+      - name: Export full per-trade forensics for T5_bn4 & S60_pool5 (241 clean days, no HTX)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          python kit/trade_forensics.py --engine engine/analyze_locked.py --out-dir out_forensics
+      - name: Upload forensics results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trade-forensics-results
+          path: |
+            out_forensics/forensics_trades.csv
+            out_forensics/forensics_daily.csv
+            out_forensics/forensics_summary.json
+          if-no-files-found: warn
+          retention-days: 30
