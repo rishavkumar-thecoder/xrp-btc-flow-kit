@@ -252,6 +252,17 @@ def read_candles(path, day, stats):
             raise RuntimeError("CANDLE SCHEMA: no in-window timestamp column; head=%r" % head[:2])
         ti = best[0]
     ts = to_ms(_num(df, ti).to_numpy())
+    # DIAGNOSTIC-FIRST: describe the publication before asserting anything about it.
+    outside = int(((ts < lo) | (ts >= hi)).sum())
+    stats["ts_diag"] = dict(n=int(len(ts)), min_ms=int(ts.min()), max_ms=int(ts.max()),
+                            min_iso=datetime.datetime.fromtimestamp(int(ts.min()) / 1000, datetime.timezone.utc).isoformat(),
+                            max_iso=datetime.datetime.fromtimestamp(int(ts.max()) / 1000, datetime.timezone.utc).isoformat(),
+                            day_lo_ms=lo, day_hi_ms=hi, n_outside_day=outside,
+                            offset_hours_vs_day_lo=round((int(ts.min()) - lo) / 3600000.0, 4),
+                            first5=[int(x) for x in ts[:5]], last5=[int(x) for x in ts[-5:]])
+    print("CANDLE DIAG %s rows=%d ts=%s..%s outside_day=%d offset_h=%.4f head=%r" % (
+        day, len(ts), stats["ts_diag"]["min_iso"], stats["ts_diag"]["max_iso"], outside,
+        stats["ts_diag"]["offset_hours_vs_day_lo"], head[:2]), flush=True)
     ohlc = {}
     if has_hdr and all(any(c in names for c in grp) for grp in (C_O, C_H, C_L, C_C)):
         for key, grp in (("o", C_O), ("h", C_H), ("l", C_L), ("c", C_C)):
@@ -734,6 +745,8 @@ def run(root, month=None, probe=None, cfg=None):
                 cdest = os.path.join(raw, os.path.basename(curl))
                 cst = fetch(curl, cdest, cfg, expect=sizes[fk]["candlesticks"][d])
                 cstats = {}
+                rep["last_attempt"] = dict(feed=fk, pub="candlesticks", day=d, url=curl,
+                                           bytes=cst["bytes"], sha256=cst["sha256"], stats=cstats)
                 cands[key][d] = read_candles(cdest, d, cstats)
                 os.remove(cdest)
                 if d == days[0]:
@@ -746,6 +759,8 @@ def run(root, month=None, probe=None, cfg=None):
                 tdest = os.path.join(raw, os.path.basename(turl))
                 tst = fetch(turl, tdest, cfg, expect=sizes[fk]["trades"][d])
                 st = {"feed": fk, "day": d}
+                rep["last_attempt"] = dict(feed=fk, pub="trades", day=d, url=turl,
+                                           bytes=tst["bytes"], sha256=tst["sha256"], stats=st)
                 lo, hi = day_bounds_ms(d)
                 p = stream_trades(tdest, lo, hi, cfg, st, cands[key][d], d)
                 os.remove(tdest)

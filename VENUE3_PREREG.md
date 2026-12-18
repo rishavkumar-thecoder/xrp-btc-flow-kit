@@ -120,4 +120,21 @@ does not change UNSPENT status (same convention the BY4 lane used).
 
 ## 9. Amendments
 
-*(none yet — appended openly if reality contradicts a pre-registered assumption)*
+### A1 — probe#1 diagnostics gap (run `50248349765`, day 2026-01-05)
+
+Probe#1 failed **fail-closed** inside `read_candles` with `CANDLE: rows outside day 2026-01-05`
+(0.6 min, before any trade file was touched, no HF push). The artifact was delivered anyway
+(`if: always()`), but it carried **no raw schema evidence**, because per-file stats were attached to
+the report only *after* a successful parse — a real gap in the diagnostic-first promise of §5.2.
+
+Fix (diagnostics only):
+1. `run()` registers a live `last_attempt` record (feed, publication, day, URL, bytes, sha256 and the
+   stats object itself) **before** parsing, so a failure still ships the evidence.
+2. `read_candles()` now records and prints row count, ts min/max (ms + ISO), the number of rows
+   outside the UTC day window, the implied hour offset, and the first/last five timestamps —
+   **before** any assertion.
+
+**No gate relaxed, no tolerance changed, no scope changed, no unit assumption adopted.** The re-probe
+is an explicit, human-directed retry after a disclosed fix; the no-automatic-retry rule for monthly
+runs is unchanged.
+
