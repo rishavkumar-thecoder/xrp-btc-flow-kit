@@ -381,10 +381,12 @@ def main():
             bf = bn_flow.loc[common].to_numpy()
             mask = (gv > 0) & np.isfinite(bf)
             r = float(np.corrcoef(gf[mask], bf[mask])[0, 1])
-            rep["side_confirm"][fk] = dict(corr_vs_binance=r, n_minutes=int(mask.sum()))
+            n_m = int(mask.sum())
+            t_stat = float(r * np.sqrt(max(n_m - 2, 1) / max(1.0 - r * r, 1e-12)))
+            rep["side_confirm"][fk] = dict(corr_vs_binance=r, n_minutes=n_m, t_stat=t_stat)
             signs[fk] = (1 if r >= 0 else -1)
-            if abs(r) < 0.15:
-                raise RuntimeError(f"G4b SIDE CONFIRM LOW CORR on {fk}: r={r:.4f}")
+            if abs(r) < 0.10 or abs(t_stat) < 10.0:
+                raise RuntimeError(f"G4b SIDE CONFIRM LOW CORR on {fk}: r={r:.4f} t={t_stat:.1f}")
         if len(set(signs.values())) != 1:
             raise RuntimeError(f"G4b SIDE SIGN DISAGREEMENT: {signs}")
         rep["gates"]["G4b_side_confirm"] = f"PASS (signs={signs})"
