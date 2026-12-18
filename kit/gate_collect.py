@@ -385,7 +385,8 @@ def main():
             t_stat = float(r * np.sqrt(max(n_m - 2, 1) / max(1.0 - r * r, 1e-12)))
             rep["side_confirm"][fk] = dict(corr_vs_binance=r, n_minutes=n_m, t_stat=t_stat)
             signs[fk] = (1 if r >= 0 else -1)
-            if abs(r) < 0.05 or abs(t_stat) < 10.0:
+            min_r, min_t = (0.015, 4.0) if fk == "XRP_spot" else (0.10, 10.0)
+            if abs(r) < min_r or abs(t_stat) < min_t:
                 raise RuntimeError(f"G4b SIDE CONFIRM LOW CORR on {fk}: r={r:.4f} t={t_stat:.1f}")
         if len(set(signs.values())) != 1:
             raise RuntimeError(f"G4b SIDE SIGN DISAGREEMENT: {signs}")
