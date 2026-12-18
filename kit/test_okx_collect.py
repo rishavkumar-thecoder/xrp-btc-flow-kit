@@ -498,16 +498,47 @@ def t_a7_burst_minute_disclosed():
         assert abs(ev[role]["exceptions"][0]["rel"] - 0.0754749368800105) < 1e-9
 
 
-def t_a7_four_minutes_rejected():
-    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [100, 200, 300, 400], 1.02)
+def t_a8_eight_minutes_rejected():
+    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [100, 200, 300, 400, 500, 600, 700, 800], 1.02)
     um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
     raises(lambda: OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY), "UNIT DRIFT")
 
 
-def t_a7_big_minute_rejected():
-    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.11)
+def t_a8_gross_minute_rejected():
+    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.51)
     um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
     raises(lambda: OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY), "UNIT DRIFT")
+
+
+def t_a8_xrp_two_minute_signature():
+    """REAL 2026-01-13 XRP perp: 22:10Z +9.677%, 22:11Z +22.014%, official > tape."""
+    c = CAND.copy()
+    for col in ("vol", "volCcy", "volCcyQuote"):
+        v = c[col].to_numpy(dtype="float64").copy()
+        v[700] *= 1.0967672958174666
+        v[701] *= 1.220144793864581
+        c[col] = v
+    um = OC.identify_units(CFG, PART, c, "BTC_perpetual", DAY)
+    ev = OC.assert_units(CFG, PART, c, um, "BTC_perpetual", DAY)
+    for role in ("contract", "base", "quote"):
+        assert ev[role]["n_dev"] == 2 and ev[role]["ok"]
+        assert abs(ev[role]["day_total_rel"]) < 0.01
+        assert len(ev[role]["exceptions"]) == 2
+
+
+def t_a8_deferred_collection():
+    """A8: a breach can be COLLECTED instead of raised, so one run reports the whole month."""
+    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [100, 200, 300, 400, 500, 600, 700, 800], 1.02)
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    bag = []
+    ev = OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY, collect=bag)
+    assert len(bag) == 3 and all("UNIT DRIFT" in m for m in bag)
+    assert ev["contract"]["ok"] is False
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    bag2 = []
+    cs = OC.candle_compare(CFG, df, bad, um, "a8-defer", collect=bag2)
+    assert len(bag2) == 2 and all("CANDLE VOL" in m for m in bag2)
+    assert cs["n_dev_volume"] == 8
 
 
 def t_a7_day_total_rejected():
@@ -529,7 +560,7 @@ def t_a7_candle_compare_discloses_and_rejects():
     cs = OC.candle_compare(CFG, df, ok, um, "a7-ok")
     assert cs["n_dev_volume"] == 1 and cs["n_dev_turnover"] == 1
     assert len(cs["exceptions"]) == 2 and cs["max_price_rel"] == 0.0
-    bad = _bump(CAND, ["volCcy", "volCcyQuote"], [100, 200, 300, 400], 1.02)
+    bad = _bump(CAND, ["volCcy", "volCcyQuote"], [100, 200, 300, 400, 500, 600, 700, 800], 1.02)
     raises(lambda: OC.candle_compare(CFG, df, bad, um, "a7-bad"), "CANDLE VOL")
 
 

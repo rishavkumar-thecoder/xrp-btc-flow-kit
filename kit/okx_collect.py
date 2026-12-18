@@ -687,7 +687,7 @@ def identify_units(cfg, part, cand, feedkey, day):
                 day=day, evidence=ev)
 
 
-def assert_units(cfg, part, cand, mapping, feedkey, day):
+def assert_units(cfg, part, cand, mapping, feedkey, day, collect=None):
     """Re-assert the sealed mapping on EVERY day (no silent drift)."""
     tol = float(cfg["ctval_rel_tol"]); ct = float(mapping["ctval"])
     out = {}
@@ -697,12 +697,16 @@ def assert_units(cfg, part, cand, mapping, feedkey, day):
         col = mapping[role + "_col"]
         ev = _vol_evidence(ours, cand[col], want=want, tol=tol)
         if not _ok_units(ev, cfg, want):
-            raise RuntimeError("UNIT DRIFT %s %s %s: ratio=%s spread=%s want=%s n_dev=%s day_total=%s"
-                               % (feedkey, day, role, ev["median_ratio"], ev["max_dev_rel"], want,
-                                  ev["n_dev"], ev["day_total_rel"]))
+            msg = ("UNIT DRIFT %s %s %s: ratio=%s spread=%s want=%s n_dev=%s day_total=%s"
+                   % (feedkey, day, role, ev["median_ratio"], ev["max_dev_rel"], want,
+                      ev["n_dev"], ev["day_total_rel"]))
+            if collect is None:
+                raise RuntimeError(msg)
+            collect.append(msg)
         out[role] = dict(col=col, ratio=ev["median_ratio"], spread=ev["max_dev_rel"],
                          minutes=ev["minutes"], n_dev=ev["n_dev"], frac_exact=ev["frac_exact"],
-                         day_total_rel=ev["day_total_rel"], exceptions=ev["exceptions"])
+                         day_total_rel=ev["day_total_rel"], exceptions=ev["exceptions"],
+                         ok=_ok_units(ev, cfg, want))
     return out
 
 
@@ -714,7 +718,7 @@ def scale_part(part, ctval):
     return p
 
 
-def candle_compare(cfg, ours, cand, mapping, tag):
+def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
     """G6a OFFICIAL CANDLE EXACT: every minute, OHLC + base volume + quote volume."""
     tol = cfg["candle_tolerances"]
     if len(ours) != 1440:
@@ -740,8 +744,11 @@ def candle_compare(cfg, ours, cand, mapping, tag):
                         ("quote_volume", mapping["quote_col"], "turnover_rel")):
         ev = _vol_evidence(a[oc], b[cc], want=1.0, tol=float(tol[key]))
         if not _ok_units(ev, cfg, 1.0):
-            raise RuntimeError("CANDLE VOL %s %s max rel %.3g n_dev=%d day_total=%s (policy breach)"
-                               % (tag, oc, ev["max_dev_rel"] or -1, ev["n_dev"], ev["day_total_rel"]))
+            msg = ("CANDLE VOL %s %s max rel %.3g n_dev=%d day_total=%s (policy breach)"
+                   % (tag, oc, ev["max_dev_rel"] or -1, ev["n_dev"], ev["day_total_rel"]))
+            if collect is None:
+                raise RuntimeError(msg)
+            collect.append(msg)
         if oc == "volume":
             mv = ev["max_dev_rel"] or 0.0; ndv = ev["n_dev"]; dtv = ev["day_total_rel"] or 0.0
         else:
@@ -893,6 +900,7 @@ def run(root, month=None, probe=None, cfg=None):
         mlo, mhi = day_bounds_ms(probe) if probe else month_bounds_ms(ym)
         feed_of = {(f["asset"], f["market"]): f for f in cfg["feeds"]}
         parts, cands, unit_map, daystats = {}, {}, {}, {}
+        breaches = []   # A8: deferred assertion - one failed run reveals the WHOLE landscape
         for key in cfg["series"]:
             key = tuple(key); f = feed_of[key]; fk = "%s_%s" % key
             cframes = []
@@ -944,7 +952,8 @@ def run(root, month=None, probe=None, cfg=None):
                                     contract_col=um["contract_col"], identified_on=um["day"],
                                     evidence=um["evidence"], per_day={})
             for d in days:
-                rep["units"][fk]["per_day"][d] = assert_units(cfg, part, cands[key][d], um, fk, d)
+                rep["units"][fk]["per_day"][d] = assert_units(cfg, part, cands[key][d], um, fk, d,
+                                                             collect=breaches)
             print("FEED OK %s rows=%d ctVal=%s base_col=%s quote_col=%s" % (
                 fk, sum(s.get("rows", 0) for s in rep["sources"] if s.get("feed") == fk and s.get("pub") != "candlesticks"),
                 um["ctval"], um["base_col"], um["quote_col"]), flush=True)
@@ -981,7 +990,8 @@ def run(root, month=None, probe=None, cfg=None):
             frames = []
             for d in days:
                 df, st = day_frame(sp, d)
-                cs = candle_compare(cfg, df, cands[key][d], unit_map[key], "%s@%s" % (fk, d))
+                cs = candle_compare(cfg, df, cands[key][d], unit_map[key], "%s@%s" % (fk, d),
+                                    collect=breaches)
                 rep["candle_cmp"].setdefault(fk, {})[d] = cs
                 daystats.setdefault(d, {})[fk] = dict(st, candle=cs)
                 frames.append(df)
@@ -1006,6 +1016,10 @@ def run(root, month=None, probe=None, cfg=None):
             "%d DISCLOSED minute exceptions inside policy <=3/day, <=10%%/minute, <=1%%/day)"
             % len(exc_all))
         rep["days"] = daystats
+        rep["policy_breaches"] = breaches
+        if breaches:
+            raise RuntimeError("POLICY BREACHES %d (full evidence in report): %s"
+                               % (len(breaches), " | ".join(breaches[:6])))
         pp = os.path.join(root, "parquet", "flow_okx_%s.parquet" % (probe or month))
         pinfo = PQ.pack(kls, pp)
         back = pd.read_parquet(pp)

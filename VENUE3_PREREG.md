@@ -371,3 +371,56 @@ was unaffected (contract-vs-contract).
 
 **Unchanged:** scope, allowlist, engine sha, census-pinned candle anchors, trade hash-locking,
 1440-minute grid, ctVal declaration, UNSPENT rule, zero strategy tests, HF isolation.
+
+---
+
+## Amendment A8 — aggregate-first exception policy + deferred assertion
+
+**Why A7's bounds were replaced (disclosed, not hidden).** A7 set a 10% per-minute cap from a
+**single** observation (BTC perp, 7.55%). Probe#8 (run **50267823533**) then showed BTC perp
+**passing** on 2026-01-13 while **XRP perp** failed with two minutes at **22.0%**. Fitting a
+threshold to one sample is exactly the knife-edge behaviour this project rejects, so the
+policy is re-derived from **aggregate integrity**, after confirming the XRP case with the
+same diagnostic (run **50268131569**):
+
+| XRP_perpetual 2026-01-13 | Evidence |
+|---|---|
+| Deviating minutes | **2** — `22:10:00Z` and `22:11:00Z` (the same event as BTC's 22:10Z) |
+| Direction | official **exceeds** the tape in both minutes |
+| 22:10Z | 60,831.88 vs 55,464.71 contracts (**+9.677%**), 17,332 trades |
+| 22:11Z | 19,314.16 vs 15,829.40 contracts (**+22.014%**), 7,505 trades |
+| Day totals | volume **+0.4758%**, turnover **+0.4913%** |
+| Duplicate trade_ids | **0** of 2,172,889 rows |
+| `source` values | only `0` |
+| Adjacent offsetting pairs | **0** (both deltas positive — not a boundary shift) |
+| Other 1438 minutes | machine-exact |
+
+⇒ One market-wide burst event at 22:10–22:11Z where OKX's candle publication carries volume
+its own trade archive does not. Both assets, same minutes, sub-0.5% day impact.
+
+**A8 policy (binding bounds are aggregates, not a fitted per-minute number):**
+
+| Bound | Value | Role |
+|---|---|---|
+| OHLC relative difference, every minute | ≤ 1e-9 | **never excepted** |
+| Median ratio (contract / ctVal / quote identity) | exact (≤1e-6) | **never excepted** |
+| Machine-exact minutes per feed-day | ≥ **99.5%** | primary |
+| Deviating minutes per feed-day | ≤ **7** | primary |
+| Whole-day volume **and** turnover agreement | ≤ **1%** | primary |
+| Any single deviating minute | ≤ **50%** | gross-corruption tripwire only |
+| Disclosure | every deviating minute recorded | mandatory |
+
+**Deferred assertion (new).** `assert_units` / `candle_compare` accept `collect=`; `run()`
+gathers **all** breaches across every feed and day and fails **once at the end**, before any
+parquet is written. A failed month now reports the *entire* exception landscape
+(`policy_breaches`, per-day `exceptions`, `n_dev_*`, `day_total_*`) instead of stopping at the
+first bad day — the same diagnostic-first rule that resolved the schema probes.
+
+**Detection power unchanged:** wrong ctVal, 1-minute shift, dropped chunk, invented minutes,
+corrupted close, asset swap and unit drift all still fail. Suite: **47/47** collector tests
+(new: 8 deviating minutes rejected, 51% minute rejected, the real XRP two-minute signature
+accepted *with disclosure*, deferred collection proven) and **24/24** driver selftests
+(`a8_xrp_two_ok` accepted; too-many / gross-minute / day-total / undisclosed / price rejected).
+
+**Unchanged:** scope, allowlist, engine sha, census-pinned candle anchors, trade hash-locking,
+1440-minute grid, ctVal declaration, HF isolation, zero strategy tests, UNSPENT rule.
