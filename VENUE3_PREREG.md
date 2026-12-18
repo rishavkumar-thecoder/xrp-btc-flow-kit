@@ -312,3 +312,62 @@ Triage (`okx_jan_triage_out.txt`, reports only) established:
 **Rule going forward:** any eventual fix must be justified by this per-minute evidence and
 sealed as its own amendment (A7…) with tests, then re-probed, before any month is re-dispatched.
 A failed month is never silently retried; re-dispatch requires an explicit, disclosed reset.
+
+---
+
+## Amendment A7 — bounded, DISCLOSED candle exceptions (evidence-driven)
+
+**Root cause established by A6 diagnostics (run 50263737899, day 2026-01-13, BTC_perpetual):**
+
+| Evidence | Value |
+|---|---|
+| Deviating minutes (contract volume) | **1 of 1440** — `2026-01-13T22:10:00Z` |
+| That minute's trade count | **318,486** (≈100× a normal minute) |
+| Official candle volume vs tape | 634,491.13 vs 589,963.66 contracts → **+44,527.47 (+7.5475%)** |
+| Turnover on the same minute | +7.606% (after ctVal normalisation) |
+| Whole-day volume difference | **+0.4405%** |
+| Other 1439 minutes | machine-exact (≤1e-12 relative) |
+| Duplicate `trade_id`s | **0** of 7,719,596 rows |
+| `source` flag values | **only `0`** (7,719,596 rows) — non-regular-print hypothesis rejected |
+| Adjacent offsetting minute pairs | **0** — boundary-assignment hypothesis rejected |
+| OHLC on that minute | **exact** |
+| Liquidation / ADL / funding / swaprate archives | **HTTP 404** at every candidate path (HEAD-only, 0 body bytes) |
+
+⇒ **OKX's own two publications disagree on rare burst minutes.** The trade tape is
+internally consistent and hash-locked; the candle publication carries extra volume the
+tape does not contain, and OKX publishes no third archive that could explain it.
+
+**Decision (stability first, honesty first).** The persisted corpus stays the **hash-locked
+trade-tape reconstruction** — never candle values. The official candle remains the verifier,
+but a *bounded and fully disclosed* exception replaces the blanket failure:
+
+| Bound (hard, fail-closed) | Value | Observed |
+|---|---|---|
+| OHLC relative difference, **every** minute | ≤ 1e-9 (no exceptions ever) | 0 |
+| Deviating volume/turnover minutes per feed-day | ≤ 3 | 1 |
+| Relative deviation of any disclosed minute | ≤ 10% | 7.55% / 7.61% |
+| Whole-day relative volume/turnover difference | ≤ 1% | 0.44% |
+| Fraction of machine-exact minutes | ≥ 99.7% | 99.93% |
+| Median ratio (ctVal / contract / quote identity) | must still be **exact** (≤1e-6) | exact |
+| Disclosure | every deviating minute recorded (ts, ours, official, ratio, rel) | yes |
+
+**Detection power is preserved:** a wrong ctVal, a 1-minute shift, a dropped chunk, an
+invented minute, a corrupted close or a unit drift still fails immediately — proven by the
+offline suite (**45/45**, incl. 6 new A7 tests: real Jan-13 signature accepted *with
+disclosure*; 4 deviating minutes rejected; an 11% minute rejected; a >1% day rejected;
+**any price deviation still rejected**) and by the driver verifier (**23/23** selftests,
+incl. `a7_burst_ok` accepted and `a7_too_many` / `a7_big_minute` / `a7_day_total` /
+`a7_undisclosed` / `a7_price_never` rejected).
+
+**Lineage tier renamed honestly:**
+`HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT_MODULO_DISCLOSED_MINUTES+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM`.
+Still below Binance Vision `LINEAGE_EXACT`. The HF commit message carries the same tier.
+
+**Also fixed and disclosed:** the A6 diagnostic compared raw contract turnover against the
+official quote column without applying ctVal, so its first report showed all 1440 quote
+minutes "deviating" by ~0.99. That was a **diagnostic-side unit bug**, not a data problem;
+`diag_run` now multiplies our turnover by ctVal before comparing. The volume finding above
+was unaffected (contract-vs-contract).
+
+**Unchanged:** scope, allowlist, engine sha, census-pinned candle anchors, trade hash-locking,
+1440-minute grid, ctVal declaration, UNSPENT rule, zero strategy tests, HF isolation.

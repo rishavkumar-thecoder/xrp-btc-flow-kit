@@ -473,6 +473,73 @@ def t_diag_zero_volume_and_edges():
     assert w["qty_first_second"] == 12.5 and w["qty_last_second"] == 3.5
 
 
+def _bump(cand, cols, positions, factor):
+    c = cand.copy()
+    for col in cols:
+        v = c[col].to_numpy(dtype="float64").copy()
+        for p in positions:
+            v[p] = v[p] * factor
+        c[col] = v
+    return c
+
+
+def t_a7_burst_minute_disclosed():
+    """The REAL 2026-01-13T22:10Z signature: one minute +7.5475%, everything else exact."""
+    cols = ["vol", "volCcy", "volCcyQuote"]
+    bad = _bump(CAND, cols, [700], 1.0754749368800105)
+    um = OC.identify_units(CFG, PART, bad, "BTC_perpetual", DAY)
+    assert um["ctval"] == 0.01 and um["base_col"] == "volCcy" and um["contract_col"] == "vol"
+    ev = OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY)
+    for role in ("contract", "base", "quote"):
+        assert ev[role]["n_dev"] == 1, (role, ev[role])
+        assert ev[role]["frac_exact"] > 0.999
+        assert abs(ev[role]["day_total_rel"]) < 0.01
+        assert len(ev[role]["exceptions"]) == 1
+        assert abs(ev[role]["exceptions"][0]["rel"] - 0.0754749368800105) < 1e-9
+
+
+def t_a7_four_minutes_rejected():
+    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [100, 200, 300, 400], 1.02)
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    raises(lambda: OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY), "UNIT DRIFT")
+
+
+def t_a7_big_minute_rejected():
+    bad = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.11)
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    raises(lambda: OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY), "UNIT DRIFT")
+
+
+def t_a7_day_total_rejected():
+    idx = np.arange(1440, dtype="int64") * 60000 + LO
+    ours = pd.Series(100.0, index=idx)
+    ours.iloc[900] = 20000.0
+    off = ours.copy()
+    off.iloc[900] = off.iloc[900] * 1.09  # 9% on a dominant minute -> >1% of the day
+    ev = OC._vol_evidence(ours, off, want=1.0, tol=1e-9)
+    assert ev["n_dev"] == 1 and ev["max_dev_rel"] < 0.10
+    assert abs(ev["day_total_rel"]) > 0.01
+    assert not OC._ok_units(ev, CFG, 1.0)
+
+
+def t_a7_candle_compare_discloses_and_rejects():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    ok = _bump(CAND, ["volCcy", "volCcyQuote"], [700], 1.0754749368800105)
+    cs = OC.candle_compare(CFG, df, ok, um, "a7-ok")
+    assert cs["n_dev_volume"] == 1 and cs["n_dev_turnover"] == 1
+    assert len(cs["exceptions"]) == 2 and cs["max_price_rel"] == 0.0
+    bad = _bump(CAND, ["volCcy", "volCcyQuote"], [100, 200, 300, 400], 1.02)
+    raises(lambda: OC.candle_compare(CFG, df, bad, um, "a7-bad"), "CANDLE VOL")
+
+
+def t_a7_price_exception_never_allowed():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    bad = _bump(CAND, ["c"], [700], 1.000001)
+    raises(lambda: OC.candle_compare(CFG, df, bad, um, "a7-price"), "CANDLE PRICE")
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

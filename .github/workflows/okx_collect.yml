@@ -80,7 +80,7 @@ jobs:
           PY
           PREFIX=$(cat okx_prefix.txt)
           python kit/hf_store.py push --local data_okx/parquet --prefix "$PREFIX" \
-            --message "OX4 collect $MONTH (HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM)"
+            --message "OX4 collect $MONTH (HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT_MODULO_DISCLOSED_MINUTES+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM)"
           python - <<PY
           import sys; sys.path.insert(0, 'kit')
           import hf_store
