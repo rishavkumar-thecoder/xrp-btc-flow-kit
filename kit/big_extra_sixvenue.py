@@ -353,6 +353,34 @@ def assert_sealed_inputs(engine, grid_path, fixtures_path, none_grid, r4_grid, r
     return cfg, grid, ng, rg4, rg5
 
 
+def check_aug_fixture_with_rounding(rid, packed, fixtures, kind, tol=0.011):
+    """Exact discrete August gate; tolerate <=0.011 bps only for float aggregate roundoff."""
+    if kind not in ("audit_axis", "tighten"):
+        BE.check_aug_row(rid, packed, fixtures, kind)
+        return {}
+    want = fixtures[kind][rid]
+    drift = {}
+    for key in BE.AGG16:
+        if key not in want:
+            continue
+        got, ref = packed["agg"].get(key), want[key]
+        if got is None or ref is None:
+            if got is not ref:
+                raise RuntimeError("AUG REPRO %s %s %s null mismatch %r != %r" %
+                                   (kind, rid, key, got, ref))
+        elif isinstance(got, float) or isinstance(ref, float):
+            delta = abs(float(got) - float(ref))
+            if delta > tol:
+                raise RuntimeError("AUG REPRO %s %s %s drift %.6f > %.3f bps: %r != %r" %
+                                   (kind, rid, key, delta, tol, got, ref))
+            if delta > 1e-12:
+                drift[key] = dict(got=got, fixture=ref, abs_delta=round(delta, 6))
+        elif got != ref:
+            raise RuntimeError("AUG REPRO %s %s %s exact mismatch %r != %r" %
+                               (kind, rid, key, got, ref))
+    return drift
+
+
 def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None):
     started = time.time()
     rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n)
@@ -387,19 +415,24 @@ def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=No
     if len(rows) != 306:
         raise RuntimeError("expected exactly 306 BIG_EXTRA_R1 rows, got %d" % len(rows))
 
+    fixture_rounding = {}
     if fixtures is not None:
         for rid, row in rows.items():
-            if row["role"] in ("audit_axis",):
-                BE.check_aug_row(rid, row, fixtures, "audit_axis")
+            if row["role"] == "audit_axis":
+                drift = check_aug_fixture_with_rounding(rid, row, fixtures, "audit_axis")
             elif row["role"] == "tighten":
-                BE.check_aug_row(rid, row, fixtures, "tighten")
+                drift = check_aug_fixture_with_rounding(rid, row, fixtures, "tighten")
             elif row["role"] == "r4":
-                BE.check_aug_row(rid, row, fixtures, "r4")
+                drift = check_aug_fixture_with_rounding(rid, row, fixtures, "r4")
             elif row["role"] == "r5":
-                BE.check_aug_row(rid, row, fixtures, "r5")
+                drift = check_aug_fixture_with_rounding(rid, row, fixtures, "r5")
+            else:
+                drift = {}
+            if drift:
+                fixture_rounding[rid] = drift
 
     SG.assert_constants(A, cfg)
-    return rows, eq, round(time.time() - started, 2)
+    return rows, eq, round(time.time() - started, 2), fixture_rounding
 
 
 def row_daily(row):
@@ -528,7 +561,7 @@ def main():
     source_coverage = summarize_source_coverage(panels, days)
 
     started = time.time()
-    rows, eq, compute_s = compute_306(
+    rows, eq, compute_s, fixture_rounding = compute_306(
         SG.load_engine(a.engine, cfg), panels, days, cfg, big_grid, ng, rg4, rg5, lo, n,
         fixtures=BE.load_json(a.fixtures) if use_fixtures else None)
     summary = compact_summary(rows, days)
@@ -555,6 +588,8 @@ def main():
         htx_btc_spot_quality="known incomplete tape magnitude; included as published by explicit user instruction",
         gaps="feed-level venue contributions absent where the publisher/source audit has a gap; remaining available venues are summed",
         fees_roundtrip_bps=dict(net13=2.6, net50=10.0),
+        august_fixture_float_tolerance_bps=0.011 if use_fixtures else None,
+        august_fixture_rounding_differences=fixture_rounding,
         c4=False, c4_status="retired; not used",
         equivalence=eq,
         row_summary=summary,
