@@ -1,0 +1,37 @@
+name: exit-opt
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  exitopt:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Offline parity + BE causal self-test
+        run: python kit/exit_opt_study.py --engine engine/analyze_locked.py --selftest
+      - name: Run conservative bar-by-bar exit optimization on T5_bn4 & S60_pool5 (241 clean days, no HTX)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          python kit/exit_opt_study.py --engine engine/analyze_locked.py --out-dir out_exit_opt
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: exit-opt-results
+          path: |
+            out_exit_opt/exit_opt_summary.json
+            out_exit_opt/exit_opt_results.csv
+          if-no-files-found: warn
+          retention-days: 30
