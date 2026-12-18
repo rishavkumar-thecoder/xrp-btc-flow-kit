@@ -66,3 +66,11 @@ Two August-only Binance reproduction attempts stopped at the audit-axis fixture 
 Rather than broadening the tolerance, the runner is now aligned to **Python 3.12**, matching the existing BIG_EXTRA_R1 workflow runtime. Exact August fixture comparisons have been restored for audit-axis and tightening rows; integer/discrete fields and every float aggregate must reproduce exactly. R4/R5 retain their original comparator implementation. No engine, configuration, strategy, panel, fee, or data rule changes.
 
 Failed attempts are recorded as `50357126313` and `50358174592`. Both passed local/remote pre-data checks and then failed the August fixture gate under Python 3.11. Neither is treated as a successful equivalence result. A fresh Python 3.12 equivalence dispatch must pass before either full 243-day panel is run.
+
+## Amendment R2 — Zero-trade exit-variant summary handling
+
+The January 5 pooled panel loaded all six venue Parquets and built the four logical feeds successfully. The probe then stopped during R4 result packing because a configuration had zero trades and the existing R4 summary correctly reported `win_rate_gross = null`; the frozen BIG_EXTRA packer attempted `float(null)`.
+
+The isolated runner now normalizes that field to **0.0 only when the corresponding trade count is exactly zero**. A non-empty trade set with a null win rate still fails closed. Trade count, gross/net PnL, signal masks, entry/exit behavior, execution prices and fees are unchanged. The frozen original `big_extra_study.py` module is not modified. The probe logs contributor counts by each feed after panel construction.
+
+Failed probe: `50359701902`. It passed the 38 six-venue tests, 9 BIG_EXTRA regression tests, and frozen-engine self-test; it then loaded all six January venue files and stopped only in zero-trade summary packaging. The six-venue full replay remains unstarted pending a successful rerun of the probe.
