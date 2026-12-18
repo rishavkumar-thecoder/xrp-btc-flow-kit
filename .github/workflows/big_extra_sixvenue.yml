@@ -1,0 +1,68 @@
+name: big-extra-sixvenue-306
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "equiv = reproduce original Binance August anchors | probe = one day | full = all Jan-Aug"
+        required: true
+        type: choice
+        options: [equiv, probe, full]
+      panel:
+        description: "pool = available-source sum of all six venues | bn4 = paired Binance-only control"
+        required: false
+        default: "pool"
+        type: choice
+        options: [pool, bn4]
+      day:
+        description: "Single UTC day for probe mode"
+        required: false
+        default: "2026-01-05"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  big-extra-sixvenue:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Scope guard
+        run: |
+          echo "BIG_EXTRA_R1: exactly the original 306 configurations."
+          echo "All 243 UTC calendar dates remain in the replay."
+          echo "Missing venue/feed/day observations are omitted only for that feed; other venues continue."
+          echo "No imputation, no fill, no C4, no live trading, no order endpoints."
+          echo "HTX BTC Spot volume magnitude is known incomplete and is included as-published per user instruction."
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install dependencies
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Offline tests before data access
+        run: |
+          python kit/test_big_extra_sixvenue.py
+          python kit/test_big_extra.py
+      - name: Frozen engine self-test
+        run: |
+          mkdir -p out_big_extra6
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out /tmp/selftest_big_extra6.json
+      - name: Run paired BIG_EXTRA_R1 replay
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
+            --mode "${{ inputs.mode }}" --panel "${{ inputs.panel }}" \
+            --day "${{ inputs.day }}" \
+            --out "out_big_extra6/big_extra_sixvenue_${{ inputs.mode }}_${{ inputs.panel }}.json"
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: big-extra-sixvenue-306-${{ inputs.mode }}-${{ inputs.panel }}
+          path: out_big_extra6/
+          if-no-files-found: warn
+          retention-days: 30
