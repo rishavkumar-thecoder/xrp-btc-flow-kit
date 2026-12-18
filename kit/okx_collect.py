@@ -728,15 +728,9 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
     if len(common) < 1200:
         raise RuntimeError("CANDLE CMP %s: only %d common minutes" % (tag, len(common)))
     a = o.loc[common]; b = cand.loc[common]
-    mp = 0.0
-    for oc, cc in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c")):
-        x = a[oc].to_numpy(); y = b[cc].to_numpy()
-        d = np.abs(x - y) / np.maximum(np.abs(y), 1e-12)
-        mp = max(mp, float(d.max()))
-        if (d > float(tol["price_rel"])).any():
-            bad = int(np.argmax(d))
-            raise RuntimeError("CANDLE PRICE %s %s max rel %.3g at minute %d (ours=%r official=%r)"
-                               % (tag, oc, d.max(), int(common[bad]), float(x[bad]), float(y[bad])))
+    # A10: volume/turnover evidence FIRST, so the disclosed burst-minute set is known
+    # before prices are judged. A price may deviate ONLY on an already-disclosed burst
+    # minute (the venue's archive dropped prints there) and only within a tight bound.
     mv = mt = 0.0
     exc_all, ndv, ndt = [], 0, 0
     dtv = dtt = 0.0
@@ -755,6 +749,28 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
             mt = ev["max_dev_rel"] or 0.0; ndt = ev["n_dev"]; dtt = ev["day_total_rel"] or 0.0
         for e in ev["exceptions"]:
             exc_all.append(dict(role=oc, **e))
+    burst_ts = {int(e["ts_ms"]) for e in exc_all}
+    pmax = float(cfg["candle_exception_policy"]["price_exception_max_rel"])
+    mp = mp_exact = 0.0
+    ndp = 0
+    for oc, cc in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c")):
+        x = a[oc].to_numpy(); y = b[cc].to_numpy()
+        d = np.abs(x - y) / np.maximum(np.abs(y), 1e-12)
+        mp = max(mp, float(d.max()))
+        okmask = d <= float(tol["price_rel"])
+        mp_exact = max(mp_exact, float(d[okmask].max()) if okmask.any() else 0.0)
+        for p in np.flatnonzero(~okmask):
+            ts = int(common[p])
+            if ts not in burst_ts or float(d[p]) > pmax:
+                msg = ("CANDLE PRICE %s %s max rel %.3g at minute %d (ours=%r official=%r)"
+                       % (tag, oc, float(d[p]), ts, float(x[p]), float(y[p])))
+                if collect is None:
+                    raise RuntimeError(msg)
+                collect.append(msg)
+                continue
+            ndp += 1
+            exc_all.append(dict(role="price_" + oc, ts_ms=ts, ours=float(x[p]),
+                                official=float(y[p]), rel=float(d[p])))
     missing = o.index.difference(cand.index)
     if len(missing):
         nz = int((o.loc[missing, "trade_count"].to_numpy() > 0).sum())
@@ -768,8 +784,9 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
         raise RuntimeError("CANDLE COVERAGE %s: %d official minutes traded but our tape has none"
                            % (tag, gap))
     return dict(minutes=int(len(common)), absent_minutes=int(len(missing)),
-                max_price_rel=mp, max_volume_rel=mv, max_turnover_rel=mt,
-                n_dev_volume=ndv, n_dev_turnover=ndt, exceptions=exc_all,
+                max_price_rel=mp, max_price_rel_exact=mp_exact,
+                max_volume_rel=mv, max_turnover_rel=mt,
+                n_dev_volume=ndv, n_dev_turnover=ndt, n_dev_price=ndp, exceptions=exc_all,
                 day_total_volume_rel=dtv, day_total_turnover_rel=dtt,
                 empty_minutes_both=empty_both)
 

@@ -599,6 +599,34 @@ def t_a9_tape_gap_rejected():
     raises(lambda: OC.candle_compare(CFG, df, cand, um, "a9-gap"), "CANDLE COVERAGE")
 
 
+def t_a10_price_exception_on_burst_minute_ok():
+    """REAL XRP perp 22:11Z: the tape gap also lowers our HIGH by 1.84e-4 on that minute."""
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    c = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.220144793864581)
+    c = _bump(c, ["h"], [700], 1.000184)
+    cs = OC.candle_compare(CFG, df, c, um, "a10-ok")
+    assert cs["n_dev_volume"] == 1 and cs["n_dev_price"] == 1
+    assert cs["max_price_rel_exact"] == 0.0 and cs["max_price_rel"] > 1e-9
+    assert any(e["role"] == "price_high" for e in cs["exceptions"])
+
+
+def t_a10_price_exception_too_big_rejected():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    c = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.22)
+    c = _bump(c, ["h"], [700], 1.01)  # 1% >> 25 bps bound
+    raises(lambda: OC.candle_compare(CFG, df, c, um, "a10-big"), "CANDLE PRICE")
+
+
+def t_a10_price_exception_off_burst_rejected():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df, _ = OC.day_frame(OC.scale_part(PART, um["ctval"]), DAY)
+    c = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.22)
+    c = _bump(c, ["h"], [800], 1.000184)  # different minute, no volume exception there
+    raises(lambda: OC.candle_compare(CFG, df, c, um, "a10-off"), "CANDLE PRICE")
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

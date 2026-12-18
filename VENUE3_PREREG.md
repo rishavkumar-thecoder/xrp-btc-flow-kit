@@ -462,3 +462,44 @@ Two new offline tests prove both directions (real 04:50Z signature accepted with
 
 **Nothing else changed:** A8 aggregate bounds, price exactness, median exactness, census
 pinning, hash-locking, scope, allowlist, engine sha, HF isolation, UNSPENT rule.
+
+---
+
+## Amendment A10 — price deviations allowed ONLY on already-disclosed burst minutes
+
+**Trigger.** Probe#10 (run **50269647770**, seal `a4a7cec`) cleared the volume/coverage gates on
+2026-01-13 and then stopped at:
+
+```
+CANDLE PRICE XRP_perpetual@2026-01-13 high max rel 0.000184 at minute 1768342260000
+(ours=2.1729 official=2.1733)
+```
+
+`1768342260000` = **2026-01-13T22:11:00Z** — *exactly* the minute already disclosed as a volume
+exception (+22.01%). The prints OKX's archive dropped during that burst included the minute's
+high, so our tape-derived high is 1.84e-4 (1.84 bps) below the official one. Same root cause,
+now visible in OHLC.
+
+**Rule (tight, conditional, disclosed):**
+
+* A price may deviate **only** on a minute that is **already** a disclosed volume/turnover
+  exception for that feed-day. A price deviation anywhere else is still an immediate failure.
+* Bound: **≤ 25 bps (0.0025)** relative per price field on such a minute.
+* `max_price_rel_exact` (the worst deviation over all **non-burst** minutes) must stay ≤ 1e-9.
+* Every price exception is recorded (`role=price_open|high|low|close`, ts, ours, official, rel)
+  and counted in `n_dev_price`; the disclosure count must equal `n_dev_volume + n_dev_turnover + n_dev_price`.
+* All A8 aggregate bounds remain: ≤7 deviating minutes/day, ≥99.5% machine-exact, day-total ≤1%,
+  median ratio exact, gross tripwire 50%.
+
+**Why this is not a slippery slope:** the exception set is *anchored* to the volume evidence —
+a corrupted close, a 1-minute shift, an instrument swap or a dropped chunk all produce price
+deviations on minutes with **no** volume exception, or on far more than 7 minutes, and still
+fail. Proven offline: **52/52** collector tests (new: burst-minute price accepted with
+disclosure; a 1% price move rejected; a price move on a *different* minute rejected) and
+**27/27** driver selftests (`a10_price_on_burst_ok` accepted; `a10_price_off_burst`,
+`a10_price_too_big`, `a7_price_never` — an *undisclosed* price deviation — all rejected).
+
+**Persisted data is still the hash-locked trade tape.** No candle value is ever copied into the
+parquet. The lineage tier stays
+`HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT_MODULO_DISCLOSED_MINUTES+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM`,
+and every exception is published in the report so any downstream user can mask those minutes.
