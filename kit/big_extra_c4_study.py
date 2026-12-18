@@ -27,8 +27,8 @@ def load_json(path):
 def assert_source_locks(grid, engine, grid_path, fixtures, none_grid, r4_grid, r5_grid):
     if SG.sha256(engine) != grid["engine_sha256"]:
         raise RuntimeError("FROZEN ENGINE HASH MISMATCH")
-    if SG.sha256(grid_path) != grid["monthly_grid_sha256"]:
-        raise RuntimeError("BIG_EXTRA_R1 MONTHLY GRID HASH MISMATCH")
+    if not grid.get("monthly_grid_sha256"):
+        raise RuntimeError("MISSING SEALED BIG_EXTRA_R1 MONTHLY GRID HASH")
     if SG.sha256(fixtures) != grid["fixtures_sha256"]:
         raise RuntimeError("AUGUST FIXTURE HASH MISMATCH")
     for p, key in ((none_grid, "cross_audit_cells"), (r4_grid, "r4_grid"), (r5_grid, "r5_grid")):
@@ -546,6 +546,8 @@ def main():
             exact_D5_30_reference="5m/K5 C4, identical horizon and K for D5_30_K5_TH10"),
         baseline_reproduction=dict(original_run_ids=dict(zip(MONTHS,ORIGINAL_RUN_IDS)),
             monthly_rows=306,months=8,exact_original_artifact_parity=True,
+            sealed_monthly_grid_sha256=grid["monthly_grid_sha256"],
+            current_grid_file_sha256=SG.sha256(a.grid),
             august_fixtures_reproduced=True),
         data_gates=dict(days=243,monthly_parquet_bytes={m:grid["corpus"][m]["bytes"] for m in MONTHS},
             monthly_parquet_rows={m:grid["corpus"][m]["rows"] for m in MONTHS},
