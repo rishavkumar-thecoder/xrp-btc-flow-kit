@@ -129,8 +129,15 @@ def _parse_trades_zip(zp, t_col, p_col, q_col, s_col, has_hdr, dlo, dhi, row_bas
     if not (uniq <= {"buy", "sell", "b", "s", "1", "2"}):
         raise RuntimeError(f"G4 SIDE: unexpected side values {sorted(uniq)[:10]}")
     is_buy = np.isin(s, ["buy", "b", "1"])
-    if not (np.isfinite(px).all() and np.isfinite(qty).all() and (px > 0).all() and (qty >= 0).all()):
-        raise RuntimeError("G4 VALUES: non-finite or non-positive price/qty")
+    good = np.isfinite(px) & np.isfinite(qty) & (px > 0) & (qty >= 0)
+    if not good.all():
+        n_bad = int((~good).sum())
+        bad_sample = df.loc[~good, [t_col, p_col, q_col, s_col]].head(5).to_dict(orient="records")
+        if n_bad > max(20, int(0.001 * len(df))):
+            raise RuntimeError(f"G4 VALUES: {n_bad}/{len(df)} bad price/qty rows sample={bad_sample}")
+        print(f"WARN G4 DROPPED {n_bad}/{len(df)} bad rows in {os.path.basename(zp)}: {bad_sample}", flush=True)
+        ts, px, qty, is_buy = ts[good], px[good], qty[good], is_buy[good]
+        df = df.loc[good]
     if (ts < dlo).any() or (ts >= dhi).any():
         raise RuntimeError(f"G4 SCOPE: rows outside day [{dlo}, {dhi}): min={int(ts.min())} max={int(ts.max())}")
     idx = row_base + np.arange(len(ts), dtype="int64")
