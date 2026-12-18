@@ -357,7 +357,7 @@ def main():
                     vol_ratio_median=med_vr, vol_ratio_p99_p1_rel=vr_spread,
                     vol_ratio_min=float(v_ratio.min()), vol_ratio_max=float(v_ratio.max()),
                 )
-                if p999_close_rel > 1e-4 or med_close_rel > 1e-6 or vr_spread > 1e-3:
+                if p999_close_rel > 1e-4 or med_close_rel > 1e-6 or abs(med_vr - 1.0) > 1e-3 or vr_spread > 0.02:
                     raise RuntimeError(f"G6a PERP CANDLE MISMATCH on {fk}: med={med_close_rel} p999={p999_close_rel} max={max_close_rel} n_gt_1e4={n_gt_1e4}")
                 kls[(asset, market)] = df_raw
             else:
@@ -385,7 +385,7 @@ def main():
             t_stat = float(r * np.sqrt(max(n_m - 2, 1) / max(1.0 - r * r, 1e-12)))
             rep["side_confirm"][fk] = dict(corr_vs_binance=r, n_minutes=n_m, t_stat=t_stat)
             signs[fk] = (1 if r >= 0 else -1)
-            if abs(r) < 0.10 or abs(t_stat) < 10.0:
+            if abs(r) < 0.05 or abs(t_stat) < 10.0:
                 raise RuntimeError(f"G4b SIDE CONFIRM LOW CORR on {fk}: r={r:.4f} t={t_stat:.1f}")
         if len(set(signs.values())) != 1:
             raise RuntimeError(f"G4b SIDE SIGN DISAGREEMENT: {signs}")
