@@ -1,0 +1,94 @@
+name: big-extra-c4
+on:
+  push:
+    branches:
+      - big-extra-r1-c4-experiment
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  c4-january-august:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - name: Explicit scope guard
+        run: |
+          echo "BIG_EXTRA_R1 C4 overlay: 306 configurations, Jan-Aug 2026, Binance four-feed only."
+          echo "No Bybit paths, datasets or feeds are accessed."
+          echo "Baseline is replayed and checked against the eight original GitHub Actions artifacts."
+          echo "C4 changes entry eligibility only; existing exits are preserved."
+      - uses: actions/checkout@v4
+        with:
+          ref: big-extra-r1-c4-experiment
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install "numpy>=1.26" "pandas>=2.1" pyarrow huggingface_hub
+      - name: Offline tests
+        run: |
+          python kit/test_big_extra.py
+          python kit/test_big_extra_c4.py
+      - name: Frozen engine self-test
+        run: |
+          mkdir -p data data_hf data/manifests summary
+          python kit/selftest_offline.py --engine engine/analyze_locked.py --skip-local-anchors --out data/selftest_c4.json
+      - name: Pull only the eight registered Binance Parquet files
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          python - <<'PY'
+          import os,json
+          from huggingface_hub import hf_hub_download
+          grid=json.load(open("kit/big_extra_cells.json",encoding="utf-8"))
+          repo=os.environ.get("HF_DATASET","rishavkumar/xrp-btc-flow")
+          token=os.environ["HF_TOKEN"]
+          for month in grid["months"]:
+              spec=grid["corpus"][month]
+              filename=spec["hf_prefix"]+"/"+spec["parquet"]
+              path=hf_hub_download(repo_id=repo,filename=filename,repo_type="dataset",
+                                   local_dir="data_hf",token=token)
+              if os.path.getsize(path)!=spec["bytes"]:
+                  raise RuntimeError("Exact Binance Parquet byte anchor mismatch "+month)
+              print("PULLED_EXACT",month,filename,spec["bytes"],flush=True)
+          PY
+      - name: Rebuild monthly daily panels from exact Parquet files
+        run: |
+          python - <<'PY'
+          import os,json,sys
+          sys.path.insert(0,"kit")
+          import parquet_io as PQ
+          grid=json.load(open("kit/big_extra_cells.json",encoding="utf-8"))
+          os.makedirs("data/manifests",exist_ok=True)
+          total=0
+          for month in grid["months"]:
+              spec=grid["corpus"][month]
+              path=os.path.join("data_hf",spec["hf_prefix"],spec["parquet"])
+              if not os.path.isfile(path) or os.path.getsize(path)!=spec["bytes"]:
+                  raise RuntimeError("Binance Parquet byte anchor mismatch "+month)
+              manifest,skipped=PQ.unpack(path,"data",allow_out_of_range=False)
+              if len(manifest)!=spec["days"] or any(not d.startswith(month+"-") for d in manifest):
+                  raise RuntimeError("Binance day coverage mismatch "+month)
+              json.dump(manifest,open(os.path.join("data/manifests",month+".json"),"w"),
+                        indent=1,sort_keys=True)
+              total += len(manifest)
+              print("REBUILT",month,"days",len(manifest),"skipped",skipped or "none",flush=True)
+          if total!=243:
+              raise RuntimeError("Expected 243 Binance daily panels")
+          PY
+      - name: Paired original-versus-C4 replay across 306 configurations
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          python kit/big_extra_c4_study.py --engine engine/analyze_locked.py --manifest-dir data/manifests --parquet-root data_hf --out summary/big_extra_c4_detail.json --summary-csv summary/big_extra_c4_summary.csv --gate-csv summary/c4_gate_daily.csv --old-details summary/original_monthly_details
+      - uses: actions/upload-artifact@v4
+        with:
+          name: big_extra_c4_jan_aug_paired
+          path: |
+            summary/big_extra_c4_detail.json
+            summary/big_extra_c4_summary.csv
+            summary/c4_gate_daily.csv
+          retention-days: 90
