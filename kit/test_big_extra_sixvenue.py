@@ -181,6 +181,18 @@ def main():
         short.to_parquet(short_path, index=False)
         expect_runtime("strict_reader_rejects_missing_minute", lambda: B6.load_month_strict(short_path, [dms]))
 
+    # The stored August audit/tighten fixtures use a documented sub-cent float tolerance only.
+    fixture = {"audit_axis": {"ROUNDING_TEST": {"gross_total": 10.0, "trades": 3}}}
+    packed = {"agg": {"gross_total": 10.01, "trades": 3}}
+    drift = B6.check_aug_fixture_with_rounding("ROUNDING_TEST", packed, fixture, "audit_axis")
+    check("fixture_rounding_001_bps_allowed", abs(drift["gross_total"]["abs_delta"] - 0.01) < 1e-9)
+    expect_runtime("fixture_rounding_over_0011_rejected",
+        lambda: B6.check_aug_fixture_with_rounding(
+            "ROUNDING_TEST", {"agg": {"gross_total": 10.02, "trades": 3}}, fixture, "audit_axis"))
+    expect_runtime("fixture_trade_count_still_exact",
+        lambda: B6.check_aug_fixture_with_rounding(
+            "ROUNDING_TEST", {"agg": {"gross_total": 10.0, "trades": 4}}, fixture, "audit_axis"))
+
     # No strategy logic added to this experiment.
     source = open(os.path.join(HERE, "big_extra_sixvenue.py"), encoding="utf-8").read()
     check("c4_disabled", "c4=False" in source and 'c4_status="retired; not used"' in source)
