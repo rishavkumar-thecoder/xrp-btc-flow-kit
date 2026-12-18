@@ -74,3 +74,16 @@ The January 5 pooled panel loaded all six venue Parquets and built the four logi
 The isolated runner now normalizes that field to **0.0 only when the corresponding trade count is exactly zero**. A non-empty trade set with a null win rate still fails closed. Trade count, gross/net PnL, signal masks, entry/exit behavior, execution prices and fees are unchanged. The frozen original `big_extra_study.py` module is not modified. The probe logs contributor counts by each feed after panel construction.
 
 Failed probe: `50359701902`. It passed the 38 six-venue tests, 9 BIG_EXTRA regression tests, and frozen-engine self-test; it then loaded all six January venue files and stopped only in zero-trade summary packaging. The six-venue full replay remains unstarted pending a successful rerun of the probe.
+
+
+## R3 — Trade-level export instrumentation (audit-only)
+
+The full result JSON stores one aggregate and 243 daily rows per configuration but not individual trade records. A separate audit mode now captures the simulator's existing trade objects while replaying the exact same 306-row universe. It does not change signal masks, entries, exits, fees, engine code, grid, panel aggregation or execution reference.
+
+- Each exported row is keyed by configuration, UTC date, signal minute, entry minute and side.
+- Fields retain original signal/entry/exit minute indices and UTC times, side, gross bps, reason, hold, entry/exit prices, and for R4/R5 the corresponding original-engine trade outcome plus per-trade exit delta.
+- Context features are calculated at the signal minute using only completed bars: four-feed directional flow rates for each configured window, weakest feed/window, margin over threshold, BTC-vs-XRP/spot-vs-perpetual rate structure, recent XRP-perp returns/ranges, UTC hour and per-feed venue counts.
+- Pre-exit MFE/MAE use completed bars strictly before the exit candle. The exit candle is excluded because 1m OHLC cannot establish intrabar ordering.
+- tradeprobe exports one day first; audit exports full Jan–Aug. Parquet only; no changes to canonical HF data or prior result artifacts.
+
+This is diagnostic instrumentation, not a strategy modification. R4/R5 rows are fixed-entry OHLC exit proxies, and the same trade idea appears under multiple exit variants by design.
