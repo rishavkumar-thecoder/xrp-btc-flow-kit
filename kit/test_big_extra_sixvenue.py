@@ -208,6 +208,50 @@ def main():
         lambda: BE.check_aug_row("STRICT_TEST",
             {"agg": {"gross_total": 10.0, "trades": 4}}, fixture, "audit_axis"))
 
+    # Trade-level export adds only completed pre-entry context and never mutates simulator outcomes.
+    class FakeEngine:
+        @staticmethod
+        def ratio(buy, sell, w):
+            rb = np.zeros_like(buy, dtype="float64")
+            rs = np.zeros_like(sell, dtype="float64")
+            for j in range(w-1, len(buy)):
+                rb[j] = np.sum(buy[j-w+1:j+1], axis=0)
+                rs[j] = np.sum(sell[j-w+1:j+1], axis=0)
+            den = rb + rs
+            return np.divide(rb-rs, den, out=np.full_like(rb, np.nan), where=den > 0)
+        @staticmethod
+        def lagdiff(rate, k):
+            out = np.full_like(rate, np.nan)
+            out[k:] = rate[k:] - rate[:-k]
+            return out
+
+    mins = dms + np.arange(1440, dtype="int64") * 60000
+    synthetic_panel = dict(
+        mins=mins, cb=np.full((1440, 4), 100.0), cs=np.full((1440, 4), 50.0),
+        O=np.full(1440, 1.0), H=np.full(1440, 1.01), L=np.full(1440, 0.99),
+        C=np.linspace(1.0, 1.005, 1440),
+        source_count_by_feed={"BTC_spot": 6, "BTC_perpetual": 6, "XRP_spot": 6, "XRP_perpetual": 6}
+    )
+    synthetic_trade = dict(
+        config_id="SYNTH__TEST", row_role="audit_axis", base_cell="SYNTH",
+        exit_family="frozen_engine", exit_variant="STOP_static_06",
+        windows="5", k=1, theta=0.05, side_mode="both", stop_mode="static_06",
+        buffer_bps=None, day=day, side="LONG", sig=80, entry=81, exit=86, hold=5,
+        gross=5.0, reason="signal", ep=1.0, xp=1.0005,
+        entry_utc="2026-01-05 01:21:00", exit_utc="2026-01-05 01:26:00"
+    )
+    enriched = B6.enrich_trade_ledger(FakeEngine(), {day: synthetic_panel}, [dict(synthetic_trade)])
+    check("trade_ledger_preserves_trade_key", enriched.iloc[0]["config_id"] == "SYNTH__TEST" and
+          enriched.iloc[0]["sig"] == 80 and enriched.iloc[0]["entry"] == 81)
+    check("trade_ledger_adds_preentry_flow_context",
+          "signal_min_margin_over_threshold_pp" in enriched.columns and
+          enriched.iloc[0]["contributors_btc_spot"] == 6)
+    check("trade_ledger_adds_fee_sensitivity",
+          enriched.iloc[0]["net13_bps"] == 2.4 and enriched.iloc[0]["net50_bps"] == -5.0)
+    expect_runtime("trade_ledger_rejects_duplicate_trade_keys",
+                   lambda: B6.enrich_trade_ledger(FakeEngine(), {day: synthetic_panel},
+                                                  [dict(synthetic_trade), dict(synthetic_trade)]))
+
     # No strategy logic added to this experiment.
     source = open(os.path.join(HERE, "big_extra_sixvenue.py"), encoding="utf-8").read()
     check("c4_disabled", "c4=False" in source and 'c4_status="retired; not used"' in source)
