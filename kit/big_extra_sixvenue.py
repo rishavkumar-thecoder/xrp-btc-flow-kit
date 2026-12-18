@@ -643,21 +643,46 @@ def collect_trade_ledger(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, ex
     # Reconcile all 306 configuration ledgers against the already-computed summary rows.
     from collections import Counter, defaultdict
     counts = Counter()
-    gross_by_config = defaultdict(float)
+    counts_by_day = Counter()
+    gross_by_day = defaultdict(float)
     for record in ledger:
         rid = record["config_id"]
         if rid in expected_rows:
+            day = record["day"]
             counts[rid] += 1
-            gross_by_config[rid] += float(record["gross"])
+            counts_by_day[(rid, day)] += 1
+            gross_by_day[(rid, day)] += float(record["gross"])
+    daily_checks = 0
     for rid, expected in expected_rows.items():
         want_n = int(expected["agg"]["trades"])
         if counts[rid] != want_n:
             raise RuntimeError("trade-ledger count mismatch %s: %d != %d" % (rid, counts[rid], want_n))
-        delta = abs(round(gross_by_config[rid], 2) - float(expected["agg"]["gross_total"]))
-        if delta > 0.011:
-            raise RuntimeError("trade-ledger gross reconciliation mismatch %s: %.4f bps" % (rid, delta))
-    print("TRADE LEDGER RECONCILED", len(expected_rows), "config rows;", 
-          sum(counts.values()), "configuration-trade rows; baseline refs", len(ledger)-sum(counts.values()),
+        daily = expected.get("daily")
+        if not isinstance(daily, dict) or set(daily) != set(days):
+            raise RuntimeError("trade-ledger daily summary missing/incomplete: " + rid)
+        expected_gross_sum = 0.0
+        for day in days:
+            arr = daily[day]
+            want_day_n = int(arr[0])
+            want_day_gross = round(float(arr[1]), 2)
+            got_day_n = counts_by_day[(rid, day)]
+            got_day_gross = round(gross_by_day[(rid, day)], 2)
+            if got_day_n != want_day_n:
+                raise RuntimeError("trade-ledger daily count mismatch %s %s: %d != %d" %
+                                   (rid, day, got_day_n, want_day_n))
+            delta = abs(got_day_gross - want_day_gross)
+            if delta > 0.011:
+                raise RuntimeError("trade-ledger daily gross mismatch %s %s: %.4f bps" %
+                                   (rid, day, delta))
+            expected_gross_sum += want_day_gross
+            daily_checks += 1
+        aggregate_delta = abs(round(expected_gross_sum, 2) - float(expected["agg"]["gross_total"]))
+        if aggregate_delta > 0.011:
+            raise RuntimeError("packed daily-to-aggregate gross mismatch %s: %.4f bps" %
+                               (rid, aggregate_delta))
+    print("TRADE LEDGER RECONCILED", len(expected_rows), "config rows;",
+          daily_checks, "config-day checks;", sum(counts.values()),
+          "configuration-trade rows; baseline refs", len(ledger)-sum(counts.values()),
           flush=True)
     return ledger
 
