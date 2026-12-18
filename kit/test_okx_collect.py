@@ -627,6 +627,145 @@ def t_a10_price_exception_off_burst_rejected():
     raises(lambda: OC.candle_compare(CFG, df, c, um, "a10-off"), "CANDLE PRICE")
 
 
+# --------------------------------------------------------------------------------------
+# A11: QUARANTINE tier. A materially-incomplete day is a NEW outcome (persisted + excluded),
+# never a silent pass. These tests prove both the rescue AND the retained detection power.
+# --------------------------------------------------------------------------------------
+def _qrep(fk="XRP_perpetual", day="2026-02-07", nd=9, worst=0.62, dt=0.039, dtt=0.0389,
+          price_rel=0.00375, median_scale=1.0, sign=1.0, drift=False, minutes=1440):
+    ct = {"XRP_perpetual": 100.0, "BTC_perpetual": 0.01}.get(fk, 1.0)
+    ts = [1770000000000 + i * 60000 for i in range(nd)]
+    exc = [dict(role="volume", ts_ms=t, rel=sign * (worst if i == 0 else 0.05))
+           for i, t in enumerate(ts)]
+    exc += [dict(role="quote_volume", ts_ms=t, rel=sign * (worst if i == 0 else 0.05))
+            for i, t in enumerate(ts)]
+    if price_rel is not None:
+        exc.append(dict(role="price_close", ts_ms=ts[0], rel=price_rel))
+    cs = dict(minutes=minutes, absent_minutes=0, max_price_rel=price_rel or 0.0,
+              max_price_rel_exact=0.0, max_volume_rel=worst, max_turnover_rel=worst,
+              n_dev_volume=nd, n_dev_turnover=nd, n_dev_price=1 if price_rel is not None else 0,
+              exceptions=exc, day_total_volume_rel=sign * dt, day_total_turnover_rel=sign * dtt,
+              empty_minutes_both=0)
+
+    def urole(want):
+        return dict(col="c", ratio=want * median_scale, spread=worst, minutes=minutes, n_dev=nd,
+                    frac_exact=1.0 - nd / float(minutes), day_total_rel=sign * dt,
+                    exceptions=[dict(ts_ms=t, rel=sign * 0.05) for t in ts], ok=False)
+
+    ud = dict(contract=urole(1.0), base=urole(ct), quote=urole(ct))
+    src = []
+    for dd in (day, OC.next_day(day)):
+        src.append(dict(feed=fk, pub="candlesticks", day=dd, size_prereg="MATCH", url="c" + dd))
+        src.append(dict(feed=fk, pub="trades", day=dd,
+                        size_prereg="DRIFT_DISCLOSED" if drift else "MATCH", url="t" + dd))
+    return dict(candle_cmp={fk: {day: cs}}, units={fk: dict(ctval=ct, per_day={day: ud})}, sources=src)
+
+
+def _qbreach(fk="XRP_perpetual", day="2026-02-07", price_ts=1770000000000, price_rel=0.00375):
+    b = ["UNIT DRIFT %s %s %s: ratio=1.0 spread=0.62 want=1.0 n_dev=9 day_total=0.039" % (fk, day, r)
+         for r in ("contract", "base", "quote")]
+    b += ["CANDLE VOL %s@%s %s max rel 0.62 n_dev=9 day_total=0.039 (policy breach)" % (fk, day, r)
+          for r in ("volume", "quote_volume")]
+    if price_rel is not None:
+        b.append("CANDLE PRICE %s@%s close max rel %.3g at minute %d (ours=1.0 official=1.0)"
+                 % (fk, day, price_rel, price_ts))
+    return b
+
+
+def t_a11_quarantine_rescues_feb07_signature():
+    rep = _qrep()
+    days = ["2026-02-%02d" % i for i in range(1, 29)]
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), days)
+    assert len(rep["candle_cmp"]["XRP_perpetual"]["2026-02-07"]["exceptions"]) == 19
+    assert qr["caps_ok"] is True and len(qr["records"]) == 1, qr["rejected"]
+    assert qr["fatal"] == [] and qr["days"] == ["2026-02-07"]
+    assert qr["records"][0]["usable"] is False and qr["records"][0]["trade_drift_free"] is True
+    assert len(qr["forgiven"]) == 6
+
+
+def t_a11_invented_volume_is_fatal():
+    """Tape EXCEEDING official is invention, not omission -> never quarantinable."""
+    rep = _qrep(sign=-1.0)
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), ["2026-02-07"])
+    assert qr["records"] == [] and len(qr["fatal"]) == 6
+    assert any("invention" in r or "omission" in r for r in qr["rejected"][0]["reasons"])
+
+
+def t_a11_day_total_over_cap_is_fatal():
+    rep = _qrep(dt=0.12, dtt=0.12)
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+
+
+def t_a11_wrong_multiplier_is_fatal():
+    """A quarantined day may never hide a broken unit identity (median must stay exact)."""
+    rep = _qrep(median_scale=1.01)
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+    assert any("multiplier identity broken" in r for r in qr["rejected"][0]["reasons"])
+
+
+def t_a11_trade_byte_drift_is_fatal():
+    rep = _qrep(drift=True)
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+    assert any("byte drift" in r for r in qr["rejected"][0]["reasons"])
+
+
+def t_a11_price_off_burst_is_fatal():
+    rep = _qrep()
+    b = _qbreach(price_ts=1770000000000 + 30 * 60000)   # a minute with NO volume deviation
+    qr = OC.classify_quarantine(CFG, rep, b, ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+
+
+def t_a11_price_beyond_bound_is_fatal():
+    rep = _qrep(price_rel=0.02)                          # 200 bps > 100 bps quarantine bound
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(price_rel=0.02), ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+
+
+def t_a11_too_many_minutes_is_fatal():
+    rep = _qrep(nd=40)                                   # 40 > 29-minute cap
+    qr = OC.classify_quarantine(CFG, rep, _qbreach(), ["2026-02-07"])
+    assert qr["records"] == [] and qr["fatal"]
+
+
+def t_a11_caps_forbid_cherry_picking():
+    """3 breaching days -> NOTHING is quarantined (systematic breakage must fail closed)."""
+    days = ["2026-02-07", "2026-02-08", "2026-02-09"]
+    rep = _qrep()
+    for d in days[1:]:
+        src = _qrep(day=d)
+        rep["candle_cmp"]["XRP_perpetual"][d] = src["candle_cmp"]["XRP_perpetual"][d]
+        rep["units"]["XRP_perpetual"]["per_day"][d] = src["units"]["XRP_perpetual"]["per_day"][d]
+        rep["sources"] += src["sources"]
+    breaches = []
+    for d in days:
+        breaches += _qbreach(day=d)
+    qr = OC.classify_quarantine(CFG, rep, breaches, days)
+    assert qr["caps_ok"] is False and qr["records"] == [] and len(qr["fatal"]) == 18
+
+
+def t_a11_unknown_breach_shape_stays_fatal():
+    rep = _qrep()
+    b = _qbreach() + ["SOMETHING NEW AND UNRECOGNISED XRP_perpetual 2026-02-07"]
+    qr = OC.classify_quarantine(CFG, rep, b, ["2026-02-07"])
+    assert len(qr["records"]) == 1
+    assert qr["fatal"] == ["SOMETHING NEW AND UNRECOGNISED XRP_perpetual 2026-02-07"]
+
+
+def t_a11_full_disclosure_above_ten_minutes():
+    """A11 raised the disclosure list cap: 15 deviating minutes must ALL be disclosed."""
+    idx = np.arange(1440, dtype="int64") * 60000 + LO
+    ours = pd.Series(100.0, index=idx)
+    off = ours.copy()
+    for p in range(15):
+        off.iloc[100 + p] = off.iloc[100 + p] * 1.05
+    ev = OC._vol_evidence(ours, off, want=1.0, tol=1e-9, top=OC.EXC_LIST_MAX)
+    assert ev["n_dev"] == 15 and len(ev["exceptions"]) == 15
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

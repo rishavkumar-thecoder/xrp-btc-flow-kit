@@ -503,3 +503,68 @@ disclosure; a 1% price move rejected; a price move on a *different* minute rejec
 parquet. The lineage tier stays
 `HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT_MODULO_DISCLOSED_MINUTES+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM`,
 and every exception is published in the report so any downstream user can mask those minutes.
+
+---
+
+## Amendment A11 — QUARANTINE tier (2026-12-18, sealed BEFORE any dispatch under it)
+
+**Trigger.** February run `50272511513` failed fail-closed. The A8 deferred assertion revealed the
+whole landscape in one run: **all 6 breaches on a single day, `2026-02-07`, `XRP_perpetual`** —
+9 deviating minutes, worst **+62%** (official 7,944,819 vs tape 4,905,439 contracts at 22:57Z),
+day-total volume **+3.90%** / turnover **+3.89%**, close **+37.5 bps**. **Zero byte drifts** (every
+February file matched the sealed census exactly) and the other **27/28 days assert clean**.
+Root cause is the same class as A8 but an order of magnitude larger: OKX's own trade archive is
+**materially incomplete** for that day relative to its own official candle publication.
+
+**User decision.** "download of ox4 … all till aug" → collect **all 243 days**. Option (a) (drop the
+day) was rejected because it breaks the corpus' own 1440-min/day contract for February; option (c)
+(widen the bounds) was refused; option (d) is exhausted (liquidation/ADL/funding archives are 404).
+Therefore **option (b): QUARANTINE**.
+
+**A11 is a NEW OUTCOME, not a wider PASS.** A `(feed, day)` that breaches the A8/A10 aggregate
+bounds is either **FATAL** or **QUARANTINED**. A quarantined day is persisted (calendar completeness,
+1440×4 rows, still the hash-locked TRADE TAPE — never candle values), but it is published in an
+exclusion list and is **NEVER usable for signals, screens or challengers**.
+
+**Eligibility — ALL must hold, re-derived from the report numbers, never from the breach text:**
+1. **Unit identity intact:** every unit-role MEDIAN ratio still EQUALS the pre-registered want
+   (`1.0`, `ctVal`, `ctVal`) within `1e-6`. A broken multiplier can never hide inside a quarantine.
+2. **ONE-SIDED OMISSION:** every disclosed exception and both day totals have `official > tape`
+   (`rel > 0`). Tape EXCEEDING official (invented volume) is always **FATAL**.
+3. `<= 29` deviating minutes (2% of 1440) and `>= 98%` of minutes machine-exact.
+4. Whole-day volume **AND** turnover deviation `<= 10%`.
+5. Per-minute deviation `<= 100%` (gross-corruption tripwire).
+6. Price deviations only on **already-disclosed burst minutes** and `<= 100 bps`;
+   `max_price_rel_exact <= 1e-9` still required (price exact on every non-burst minute).
+7. **Provenance:** ZERO trade byte drift on the publication files covering that UTC day
+   (`D` and `D+1`), and those covering sources must be present in the report.
+8. **Caps:** `<= 1` quarantined day per feed and `<= 2` per month. If a cap is exceeded
+   **NOTHING is quarantined** — no cherry-picking; the run fails closed.
+
+**Added strength (not relaxation).**
+- The taker-side gate G4b is **re-asserted on CLEAN days only** (`side.evidence_clean_days`), so a
+  quarantined day can never prop up the side identification.
+- `_vol_evidence` disclosure cap raised from 10 to **64** entries, so a day with 11–29 deviating
+  minutes is **fully** disclosed instead of truncated (the driver's full-disclosure check would
+  otherwise reject it).
+- New gate **G8_quarantine**; report fields `quarantine`, `quarantine_days`, `quarantine_candidates`,
+  `quarantine_rejected`, `quarantined_breaches`, `usable_days`, `status`, `quarantine_file`.
+- Exclusion list written to `data_okx/okx_quarantine_<month>.json`, uploaded to
+  **`meta/okx_quarantine_<MONTH>.json`** on HF and included in the run artifact.
+- Unknown breach shapes stay **FATAL** (fail-closed by construction). A breaching day that is not
+  listed in `quarantine` is still judged by the strict A8/A10 bounds — omission cannot hide anything.
+
+**Unchanged:** engine sha, teacher scope Jan–Aug 2026, sealed Sep–Nov tail, host allowlist,
+1440-minute grid, candle anchors census-size-PINNED, trade hash-lock at download, ctVal must EQUAL
+the declared value, quote identity, parquet round-trip, HF prefix isolation, UNSPENT status,
+no auto-retry, laptop market-data bytes = 0.
+
+**Verification before seal:** collector offline tests **63/63**, driver selftests **42/42**,
+including adversarial proofs that invented volume, a broken median, `>10%` day totals, `>29`
+minutes, `>100 bps` price, price off a burst minute, trade byte drift, a missing G8, wrong
+`usable_days`, missing clean-day side evidence, an unlisted breaching day, and 2 quarantined days
+on one feed are **all still REJECTED**.
+
+**Honest limitation.** A quarantined day remains in the parquet for grid completeness. Any lane that
+reads `parquet_okx_*` MUST drop the dates in `meta/okx_quarantine_*.json`. The exclusion is enforced
+by publication + ledger, not by the parquet bytes themselves.

@@ -695,7 +695,7 @@ def assert_units(cfg, part, cand, mapping, feedkey, day, collect=None):
                              ("base", part["vol"], ct),
                              ("quote", part["quote"], ct)):
         col = mapping[role + "_col"]
-        ev = _vol_evidence(ours, cand[col], want=want, tol=tol)
+        ev = _vol_evidence(ours, cand[col], want=want, tol=tol, top=EXC_LIST_MAX)
         if not _ok_units(ev, cfg, want):
             msg = ("UNIT DRIFT %s %s %s: ratio=%s spread=%s want=%s n_dev=%s day_total=%s"
                    % (feedkey, day, role, ev["median_ratio"], ev["max_dev_rel"], want,
@@ -736,7 +736,7 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
     dtv = dtt = 0.0
     for oc, cc, key in (("volume", mapping["base_col"], "volume_rel"),
                         ("quote_volume", mapping["quote_col"], "turnover_rel")):
-        ev = _vol_evidence(a[oc], b[cc], want=1.0, tol=float(tol[key]))
+        ev = _vol_evidence(a[oc], b[cc], want=1.0, tol=float(tol[key]), top=EXC_LIST_MAX)
         if not _ok_units(ev, cfg, 1.0):
             msg = ("CANDLE VOL %s %s max rel %.3g n_dev=%d day_total=%s (policy breach)"
                    % (tag, oc, ev["max_dev_rel"] or -1, ev["n_dev"], ev["day_total_rel"]))
@@ -895,6 +895,185 @@ def flip_parts(parts):
 
 
 # --------------------------------------------------------------------------------------
+# A11: QUARANTINE tier. A (feed, day) whose aggregate integrity breaches the A8/A10 bounds
+# is NEVER silently accepted. It is either FATAL, or classified QUARANTINED: the day is
+# persisted for calendar completeness but published in an exclusion list and declared
+# UNUSABLE for signals/screens/challengers. Quarantine is a NEW OUTCOME, not a wider PASS.
+#
+# Eligibility (ALL must hold, re-derived from the report, never from the breach text alone):
+#   1. every unit-role MEDIAN ratio still EQUALS the pre-registered want (1.0, ctVal, ctVal)
+#      -> the multiplier / unit identity is intact; only the tail deviates.
+#   2. ONE-SIDED OMISSION: every disclosed exception and every day total has official > tape.
+#      Tape EXCEEDING official (invented volume) is always FATAL.
+#   3. <= max_dev_minutes_per_day deviating minutes and >= min_frac_exact machine-exact.
+#   4. whole-day volume AND turnover deviation <= max_day_total_rel.
+#   5. per-minute deviation <= max_dev_rel_per_minute (gross-corruption tripwire).
+#   6. price deviations only on already-disclosed burst minutes, <= price_exception_max_rel.
+#   7. ZERO trade byte drift on the publication files covering that UTC day (provenance).
+#   8. caps: <= max_days_per_feed and <= max_days_per_month. If a cap is exceeded NOTHING is
+#      quarantined (no cherry-picking) -> the run fails closed.
+# --------------------------------------------------------------------------------------
+EXC_LIST_MAX = 64          # full disclosure well above the quarantine minute cap
+Q_VOL_RE = re.compile(r"^CANDLE VOL (\S+) (volume|quote_volume) ")
+Q_PRC_RE = re.compile(r"^CANDLE PRICE (\S+) (open|high|low|close) max rel (\S+) at minute (\d+)")
+Q_UNIT_RE = re.compile(r"^UNIT DRIFT (\S+) (\d{4}-\d{2}-\d{2}) (contract|base|quote):")
+
+
+def parse_breach(msg):
+    """Map a collected breach string to (feed, day, kind). Unknown shapes return None -> FATAL."""
+    m = Q_VOL_RE.match(msg)
+    if m:
+        fk, day = m.group(1).split("@", 1)
+        return dict(feed=fk, day=day, kind="volume", role=m.group(2))
+    m = Q_PRC_RE.match(msg)
+    if m:
+        fk, day = m.group(1).split("@", 1)
+        return dict(feed=fk, day=day, kind="price", role=m.group(2),
+                    rel=float(m.group(3)), ts_ms=int(m.group(4)))
+    m = Q_UNIT_RE.match(msg)
+    if m:
+        return dict(feed=m.group(1), day=m.group(2), kind="unit", role=m.group(3))
+    return None
+
+
+def _burst_ts(cs):
+    return {int(x["ts_ms"]) for x in cs.get("exceptions", [])
+            if x.get("role") in ("volume", "quote_volume")}
+
+
+def quarantine_eval(cfg, rep, fk, day):
+    """Pure re-derivation of quarantine eligibility for one (feed, day) from the report."""
+    q = cfg["quarantine_policy"]
+    tol = float(cfg["ctval_rel_tol"])
+    ct = float({("%s_%s" % (f["asset"], f["market"])): f["ctval"] for f in cfg["feeds"]}[fk])
+    cs = rep.get("candle_cmp", {}).get(fk, {}).get(day)
+    ud = rep.get("units", {}).get(fk, {}).get("per_day", {}).get(day)
+    if cs is None or ud is None:
+        return False, ["no candle/unit evidence for this day"], {}
+    why = []
+    cap = int(q["max_dev_minutes_per_day"])
+    floor = float(q["min_frac_exact"])
+    daycap = float(q["max_day_total_rel"])
+    trip = float(q["max_dev_rel_per_minute"])
+    pcap = float(q["price_exception_max_rel"])
+    for role, want in (("contract", 1.0), ("base", ct), ("quote", ct)):
+        r = ud.get(role, {}).get("ratio")
+        if r is None or abs(float(r) / want - 1.0) > tol:
+            why.append("unit median %s=%r != %s (multiplier identity broken)" % (role, r, want))
+    for role in ("contract", "base", "quote"):
+        e = ud.get(role, {})
+        nd = int(e.get("n_dev", 0))
+        if nd > cap:
+            why.append("unit_%s: %d deviating minutes > cap %d" % (role, nd, cap))
+        if float(e.get("frac_exact", 0.0)) < floor:
+            why.append("unit_%s: frac_exact %.5f below floor %.5f" % (role, e.get("frac_exact", 0.0), floor))
+        dt = float(e.get("day_total_rel") or 0.0)
+        if not (0.0 < dt <= daycap):
+            why.append("unit_%s: day_total %r is not a bounded omission in (0, %s]" % (role, dt, daycap))
+        if float(e.get("spread") or 0.0) > trip:
+            why.append("unit_%s: per-minute deviation %r beyond tripwire %s" % (role, e.get("spread"), trip))
+        for x in e.get("exceptions", []):
+            if float(x.get("rel", 0.0)) <= 0.0:
+                why.append("unit_%s: tape EXCEEDS official at %s (invention)" % (role, x.get("ts_ms")))
+    nmin = int(cs.get("minutes", 0))
+    for role, ndk, mxk, dtk in (("volume", "n_dev_volume", "max_volume_rel", "day_total_volume_rel"),
+                                ("turnover", "n_dev_turnover", "max_turnover_rel", "day_total_turnover_rel")):
+        nd = int(cs.get(ndk, 0))
+        if nd > cap:
+            why.append("candle_%s: %d deviating minutes > cap %d" % (role, nd, cap))
+        fe = (1.0 - nd / float(nmin)) if nmin > 0 else 0.0
+        if fe < floor:
+            why.append("candle_%s: frac_exact %.5f below floor %.5f" % (role, fe, floor))
+        dt = float(cs.get(dtk) or 0.0)
+        if not (0.0 < dt <= daycap):
+            why.append("candle_%s: day_total %r is not a bounded omission in (0, %s]" % (role, dt, daycap))
+        if float(cs.get(mxk) or 0.0) > trip:
+            why.append("candle_%s: per-minute deviation %r beyond tripwire %s" % (role, cs.get(mxk), trip))
+    burst = _burst_ts(cs)
+    for x in cs.get("exceptions", []):
+        role = str(x.get("role", ""))
+        if role.startswith("price_"):
+            if int(x["ts_ms"]) not in burst:
+                why.append("price exception off a disclosed burst minute %s" % x.get("ts_ms"))
+            if abs(float(x.get("rel", 1.0))) > pcap:
+                why.append("price exception %r beyond bound %s" % (x.get("rel"), pcap))
+        elif float(x.get("rel", 0.0)) <= 0.0:
+            why.append("candle %s: tape EXCEEDS official at %s (invention)" % (role, x.get("ts_ms")))
+    if float(cs.get("max_price_rel") or 0.0) > pcap:
+        why.append("day max_price_rel %r beyond quarantine bound %s" % (cs.get("max_price_rel"), pcap))
+    cover = {day, next_day(day)}
+    drifts = [s.get("url") for s in rep.get("sources", [])
+              if s.get("feed") == fk and s.get("pub") != "candlesticks"
+              and s.get("day") in cover and s.get("size_prereg") != "MATCH"]
+    if drifts:
+        why.append("trade byte drift on covering files: %s" % drifts[:2])
+    rec = dict(feed=fk, day=day, quarantine=True, usable=False, reasons=why,
+               trade_drift_free=not drifts, one_sided_omission=True,
+               metrics=dict(minutes=nmin, absent_minutes=int(cs.get("absent_minutes", 0)),
+                            n_dev_volume=int(cs.get("n_dev_volume", 0)),
+                            n_dev_turnover=int(cs.get("n_dev_turnover", 0)),
+                            n_dev_price=int(cs.get("n_dev_price", 0)),
+                            max_volume_rel=cs.get("max_volume_rel"),
+                            max_turnover_rel=cs.get("max_turnover_rel"),
+                            max_price_rel=cs.get("max_price_rel"),
+                            day_total_volume_rel=cs.get("day_total_volume_rel"),
+                            day_total_turnover_rel=cs.get("day_total_turnover_rel"),
+                            unit_medians={r: ud.get(r, {}).get("ratio") for r in ("contract", "base", "quote")}),
+               exclusion_rule="persisted for calendar completeness; NEVER usable for signals")
+    return (not why), why, rec
+
+
+def classify_quarantine(cfg, rep, breaches, days):
+    """Split collected breaches into FATAL vs QUARANTINED. Unknown shapes stay FATAL."""
+    q = cfg["quarantine_policy"]
+    cand = {}
+    for m in breaches:
+        p = parse_breach(m)
+        if p is None:
+            continue
+        cand.setdefault((p["feed"], p["day"]), []).append((m, p))
+    evaluated = {}
+    for (fk, d), items in sorted(cand.items()):
+        ok, why, rec = quarantine_eval(cfg, rep, fk, d)
+        cs = rep.get("candle_cmp", {}).get(fk, {}).get(d, {})
+        burst = _burst_ts(cs)
+        for m, p in items:
+            if p["kind"] == "price":
+                if p["ts_ms"] not in burst:
+                    ok = False
+                    why.append("price breach off a disclosed burst minute %d" % p["ts_ms"])
+                if abs(p["rel"]) > float(q["price_exception_max_rel"]):
+                    ok = False
+                    why.append("price breach %.6f beyond bound %s" % (p["rel"], q["price_exception_max_rel"]))
+        rec["breaches"] = [m for m, _ in items]
+        rec["kinds"] = sorted({p["kind"] for _, p in items})
+        rec["eligible"] = bool(ok)
+        evaluated[(fk, d)] = rec
+    per_feed, per_month = {}, set()
+    for (fk, d) in evaluated:
+        per_feed[fk] = per_feed.get(fk, 0) + 1
+        per_month.add(d)
+    cap_ok = (all(v <= int(q["max_days_per_feed"]) for v in per_feed.values())
+              and len(per_month) <= int(q["max_days_per_month"])
+              and len(evaluated) <= int(q["max_days_per_month"]))
+    records, forgiven, rejected = [], [], []
+    for (fk, d), rec in sorted(evaluated.items()):
+        if rec["eligible"] and cap_ok:
+            records.append(rec)
+            forgiven.extend(rec["breaches"])
+        else:
+            if not cap_ok:
+                rec["reasons"].append("quarantine caps exceeded (per_feed=%r distinct_days=%d)"
+                                      % (per_feed, len(per_month)))
+            rejected.append(rec)
+    fs = set(forgiven)
+    fatal = [m for m in breaches if m not in fs]
+    return dict(records=records, days=sorted({r["day"] for r in records}), forgiven=forgiven,
+                fatal=fatal, rejected=rejected, caps_ok=bool(cap_ok),
+                candidates=[dict(feed=k[0], day=k[1]) for k in sorted(evaluated)])
+
+
+# --------------------------------------------------------------------------------------
 # Orchestration
 # --------------------------------------------------------------------------------------
 def run(root, month=None, probe=None, cfg=None):
@@ -1034,14 +1213,49 @@ def run(root, month=None, probe=None, cfg=None):
                     exc_all.append(dict(feed=fk_, day=d_, **e_))
         rep["candle_exceptions"] = exc_all
         rep["gates"]["G6a_official_candle_exact"] = (
-            "PASS (OHLC rel<=1e-9 every minute; volumes/turnover exact on >=99.7%% of minutes; "
-            "%d DISCLOSED minute exceptions inside policy <=3/day, <=10%%/minute, <=1%%/day)"
+            "PASS (A8/A10: OHLC rel<=1e-9 on every non-burst minute; volumes/turnover machine-exact "
+            "on >=99.5%% of minutes; whole-day volume AND turnover <=1%%; %d DISCLOSED minute "
+            "exceptions. A day breaching those bounds is QUARANTINED under A11, never silently passed.)"
             % len(exc_all))
         rep["days"] = daystats
-        rep["policy_breaches"] = breaches
-        if breaches:
+        # ---- A11: quarantine classification (a NEW outcome, never a silent pass) ----
+        qr = classify_quarantine(cfg, rep, breaches, days)
+        rep["quarantine"] = qr["records"]
+        rep["quarantine_days"] = qr["days"]
+        rep["quarantine_candidates"] = qr["candidates"]
+        rep["quarantine_rejected"] = qr["rejected"]
+        rep["quarantined_breaches"] = qr["forgiven"]
+        rep["policy_breaches"] = qr["fatal"]
+        rep["usable_days"] = int(len(days) - len(qr["days"]))
+        rep["status"] = "PASS_WITH_QUARANTINE" if qr["records"] else "PASS"
+        rep["gates"]["G8_quarantine"] = (
+            "PASS (%d quarantined feed-days on %d distinct dates, %d usable days; caps <=%d/feed "
+            "<=%d/month; one-sided omission only, unit medians exact, 0 trade byte drift; "
+            "excluded from signals)"
+            % (len(qr["records"]), len(qr["days"]), rep["usable_days"],
+               int(cfg["quarantine_policy"]["max_days_per_feed"]),
+               int(cfg["quarantine_policy"]["max_days_per_month"])))
+        if qr["records"]:
+            clean = [d for d in days if d not in set(qr["days"])]
+            ev_clean = side_confirm(cfg, parts, refs, clean, {})
+            rep["side"]["evidence_clean_days"] = ev_clean
+            rep["side"]["clean_days"] = clean
+            rep["gates"]["G4b_side"] = side_gate(cfg, ev_clean, flipped) + " [CLEAN DAYS ONLY]"
+            print("QUARANTINE %s: %d feed-day(s) on %s -> usable_days=%d"
+                  % (probe or month, len(qr["records"]), qr["days"], rep["usable_days"]), flush=True)
+        qpath = os.path.join(root, "okx_quarantine_%s.json" % (probe or month))
+        with open(qpath, "w", encoding="utf-8", newline="\n") as fh:
+            json.dump(dict(lane=cfg["lane"], month=ym, probe=probe, status=rep["status"],
+                           quarantine_days=qr["days"], usable_days=rep["usable_days"],
+                           records=qr["records"],
+                           rule="These UTC dates are persisted for calendar completeness but are "
+                                "MATERIALLY INCOMPLETE in OKX's own trade archive vs its official "
+                                "candles. NEVER use them for signals, screens or challengers."),
+                      fh, indent=1, sort_keys=True, default=str)
+        rep["quarantine_file"] = os.path.basename(qpath)
+        if qr["fatal"]:
             raise RuntimeError("POLICY BREACHES %d (full evidence in report): %s"
-                               % (len(breaches), " | ".join(breaches[:6])))
+                               % (len(qr["fatal"]), " | ".join(qr["fatal"][:6])))
         pp = os.path.join(root, "parquet", "flow_okx_%s.parquet" % (probe or month))
         pinfo = PQ.pack(kls, pp)
         back = pd.read_parquet(pp)

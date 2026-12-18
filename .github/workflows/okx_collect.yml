@@ -87,6 +87,13 @@ jobs:
           print(hf_store.push_file('data_okx/okx_collect_report.json',
                 path_in_repo='meta/okx_collect_report_$MONTH.json'))
           PY
+          python - <<PY
+          import os, sys; sys.path.insert(0, 'kit')
+          import hf_store
+          q = 'data_okx/okx_quarantine_$MONTH.json'
+          assert os.path.exists(q), 'A11 quarantine exclusion file missing: ' + q
+          print(hf_store.push_file(q, path_in_repo='meta/okx_quarantine_$MONTH.json'))
+          PY
 
       - name: Small artifacts only (never market data) — even on failure
         if: always()
@@ -97,5 +104,6 @@ jobs:
             data_okx/okx_collect_report.json
             data_okx/okx_probe_report.json
             data_okx/okx_diag_report.json
+            data_okx/okx_quarantine_*.json
           retention-days: 90
           if-no-files-found: warn
