@@ -367,16 +367,14 @@ def pack_exit_variant_available(rid, result, kind):
     return BE.pack_exit_variant(rid, safe, kind)
 
 
-def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None, trade_ledger=None):
+def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None):
     started = time.time()
-    rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n,
-                                   trade_ledger=trade_ledger)
+    rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n)
     if len(rows) != 44:
         raise RuntimeError("expected 44 audit-axis + stop-tightening rows, got %d" % len(rows))
 
     for i, cell in enumerate(rg4["cells"], 1):
-        baseline, variants = R4.run_one_cell(A, panels, days, cfg, cell, rg4["variants"], lo, n,
-                                                trade_ledger=trade_ledger)
+        baseline, variants = R4.run_one_cell(A, panels, days, cfg, cell, rg4["variants"], lo, n)
         if fixtures is not None:
             anchor = rg4["baseline_anchors"][cell["id"]]
             diff = {k: (baseline.get(k), v) for k, v in anchor.items() if baseline.get(k) != v}
@@ -389,8 +387,7 @@ def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=No
             print("R4 cells %d/20 complete" % i, flush=True)
 
     for i, cell in enumerate(rg5["cells"], 1):
-        baseline, variants = R5.run_cell(A, panels, days, cfg, cell, rg5["variants"], lo, n,
-                                            trade_ledger=trade_ledger)
+        baseline, variants = R5.run_cell(A, panels, days, cfg, cell, rg5["variants"], lo, n)
         if fixtures is not None:
             anchor = rg5["baseline_anchors"][cell["id"]]
             diff = {k: (baseline.get(k), v) for k, v in anchor.items() if baseline.get(k) != v}
@@ -481,6 +478,188 @@ def fixture_check(rows, fixtures):
             BE.check_aug_row(rid, row, fixtures, "r4")
         elif row["role"] == "r5":
             BE.check_aug_row(rid, row, fixtures, "r5")
+
+
+def collect_trade_ledger(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, expected_rows):
+    """Export trades using the sealed simulator modules without modifying their source files."""
+    ledger = []
+    baseline_cells = set()
+
+    # Audit-axis: exact CA simulator variants over the original four-feed signal masks.
+    cache = {day: {} for day in days}
+    trc = {day: BE.true_range(panels[day], n) for day in days}
+    ax = big_grid["audit_axis"]
+    cells = {c["id"]: c for c in ng["cells"] if c["id"] in ax["cells"]}
+    for cid in ax["cells"]:
+        cell = cells[cid]
+        variants = ([("STOP_" + sm, "both", sm) for sm in ax["stop_modes"]] +
+                    [("MODE_" + mode, mode, "static_06") for mode in ax["side_modes"]])
+        for day in days:
+            d = panels[day]
+            jd, ju = RS.joint_masks(A, d, tuple(cell["windows"]), cell["k"], cell["th"], cache[day])
+            fdn, fup = A.fresh(jd), A.fresh(ju)
+            for vid, side_mode, stop_mode in variants:
+                trades = CA.sim_custom(A, fdn, fup, ju, jd, d["O"], d["H"], d["L"], d["C"],
+                                        lo, n, side_mode=side_mode, stop_mode=stop_mode, tr=trc[day])
+                rid = cid + "__" + vid
+                role = "baseline_reference" if cid == "S10_K1_TH5" and side_mode == "short_only" else "audit_axis"
+                for row in RS.trade_rows(trades, d):
+                    row["day"] = day
+                    rec = dict(config_id=rid, row_role=role, base_cell=cid,
+                               exit_family="frozen_engine", exit_variant=vid,
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode=side_mode,
+                               stop_mode=stop_mode, buffer_bps=None, **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cid, day, row["sig"], row["entry"], row["side"])
+                    ledger.append(rec)
+
+    # Stop tightening: exact RT port for all registered buffer values.
+    tg = big_grid["tighten"]
+    cells = {c["id"]: c for c in ng["cells"] if c["id"] in tg["cells"]}
+    warning = tg["warning_cell"]
+    for cid in tg["cells"]:
+        cell = cells[cid]
+        for day in days:
+            d = panels[day]
+            jd, ju = RS.joint_masks(A, d, tuple(cell["windows"]), cell["k"], cell["th"], cache[day])
+            wjd, wju = RS.joint_masks(A, d, tuple(warning["windows"]), warning["k"],
+                                      warning["th"], cache[day])
+            fdn, fup = A.fresh(jd), A.fresh(ju)
+            for buffer in (10, 15, 20):
+                trades = RT.sim_tighten(A, fdn, fup, ju, jd, wju, wjd,
+                                         d["O"], d["H"], d["L"], d["C"], buffer, lo, n)
+                rid = cid + "__%db" % buffer
+                for row in RS.trade_rows(trades, d):
+                    row["day"] = day
+                    rec = dict(config_id=rid, row_role="tighten", base_cell=cid,
+                               exit_family="stop_tighten", exit_variant="%db" % buffer,
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode="both",
+                               stop_mode="static_06", buffer_bps=int(buffer), **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cid, day, row["sig"], row["entry"], row["side"])
+                    ledger.append(rec)
+
+    # R4 fixed-entry OHLC exit variants. Store each baseline cohort once and every exit variant.
+    for cell in rg4["cells"]:
+        cache = {day: {} for day in days}
+        baseline_trades = {}
+        atr_by_day = {}
+        for day in days:
+            d = panels[day]
+            jd, ju = RS.joint_masks(A, d, tuple(cell["windows"]), cell["k"], cell["th"], cache[day])
+            baseline_trades[day] = A.sim(A.fresh(jd), A.fresh(ju), ju, jd, "both",
+                                          d["O"], d["H"], d["L"], d["C"], lo, n)
+            atr_by_day[day] = R4.true_range_and_atr20(d)[1]
+            if cell["id"] not in baseline_cells:
+                for row in RS.trade_rows(baseline_trades[day], d):
+                    row["day"] = day
+                    rec = dict(config_id=cell["id"] + "__BASE_ENGINE", row_role="r4_baseline",
+                               base_cell=cell["id"], exit_family="frozen_engine",
+                               exit_variant="BASE_ENGINE",
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode="both",
+                               stop_mode="static_06", buffer_bps=None, **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cell["id"], day, row["sig"], row["entry"], row["side"])
+                    ledger.append(rec)
+        baseline_cells.add(cell["id"])
+        for variant in rg4["variants"]:
+            rid = cell["id"] + "__" + variant["id"]
+            for day in days:
+                d = panels[day]
+                bases = baseline_trades[day]
+                new_trades = [R4.simulate_trade_ohlc(d, trade, variant, A.STOP, atr_by_day[day])
+                              for trade in bases]
+                trade_rows = RS.trade_rows(new_trades, d)
+                for ix, row in enumerate(trade_rows):
+                    row["day"] = day
+                    base = bases[ix]
+                    rec = dict(config_id=rid, row_role="r4", base_cell=cell["id"],
+                               exit_family=variant["family"], exit_variant=variant["id"],
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode="both",
+                               stop_mode="static_06", buffer_bps=None,
+                               baseline_gross=float(base["gross"]), baseline_reason=base["reason"],
+                               baseline_exit=int(base["exit"]), baseline_hold=int(base["hold"]),
+                               dynamic_exit=bool(new_trades[ix].get("dynamic_exit", False)),
+                               dynamic_stop=bool(new_trades[ix].get("dynamic_stop", False)),
+                               stall_exit=bool(new_trades[ix].get("stall_exit", False)), **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cell["id"], day, row["sig"], row["entry"], row["side"])
+                    rec["gross_delta_vs_base"] = round(float(row["gross"]) - float(base["gross"]), 3)
+                    ledger.append(rec)
+
+    # R5 fixed-entry OHLC exit variants, including partial-TP bookkeeping.
+    for cell in rg5["cells"]:
+        cache = {day: {} for day in days}
+        baseline_trades = {}
+        for day in days:
+            d = panels[day]
+            jd, ju = RS.joint_masks(A, d, tuple(cell["windows"]), cell["k"], cell["th"], cache[day])
+            baseline_trades[day] = A.sim(A.fresh(jd), A.fresh(ju), ju, jd, "both",
+                                          d["O"], d["H"], d["L"], d["C"], lo, n)
+            if cell["id"] not in baseline_cells:
+                for row in RS.trade_rows(baseline_trades[day], d):
+                    row["day"] = day
+                    rec = dict(config_id=cell["id"] + "__BASE_ENGINE", row_role="r5_baseline",
+                               base_cell=cell["id"], exit_family="frozen_engine",
+                               exit_variant="BASE_ENGINE",
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode="both",
+                               stop_mode="static_06", buffer_bps=None, **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cell["id"], day, row["sig"], row["entry"], row["side"])
+                    ledger.append(rec)
+        baseline_cells.add(cell["id"])
+        for variant in rg5["variants"]:
+            rid = cell["id"] + "__" + variant["id"]
+            for day in days:
+                d = panels[day]
+                bases = baseline_trades[day]
+                new_trades = [R5.simulate_trade_ohlc(d, trade, variant, A.STOP) for trade in bases]
+                trade_rows = RS.trade_rows(new_trades, d)
+                for ix, row in enumerate(trade_rows):
+                    row["day"] = day
+                    base = bases[ix]
+                    rec = dict(config_id=rid, row_role="r5", base_cell=cell["id"],
+                               exit_family=variant["family"], exit_variant=variant["id"],
+                               windows="_".join(str(x) for x in cell["windows"]),
+                               k=int(cell["k"]), theta=float(cell["th"]), side_mode="both",
+                               stop_mode="static_06", buffer_bps=None,
+                               baseline_gross=float(base["gross"]), baseline_reason=base["reason"],
+                               baseline_exit=int(base["exit"]), baseline_hold=int(base["hold"]),
+                               dynamic_exit=bool(new_trades[ix].get("dynamic_exit", False)),
+                               dynamic_exit_reason=new_trades[ix].get("dynamic_exit_reason"),
+                               exit_reason=new_trades[ix].get("exit_reason", new_trades[ix].get("reason")),
+                               partial_taken=bool(new_trades[ix].get("partial_taken", False)),
+                               partial_fraction=float(new_trades[ix].get("partial_fraction", 0.0)), **row)
+                    rec["base_trade_id"] = "%s|%s|%s|%s|%s" % (
+                        cell["id"], day, row["sig"], row["entry"], row["side"])
+                    rec["gross_delta_vs_base"] = round(float(row["gross"]) - float(base["gross"]), 3)
+                    ledger.append(rec)
+
+    # Reconcile all 306 configuration ledgers against the already-computed summary rows.
+    from collections import Counter, defaultdict
+    counts = Counter()
+    gross_by_config = defaultdict(float)
+    for record in ledger:
+        rid = record["config_id"]
+        if rid in expected_rows:
+            counts[rid] += 1
+            gross_by_config[rid] += float(record["gross"])
+    for rid, expected in expected_rows.items():
+        want_n = int(expected["agg"]["trades"])
+        if counts[rid] != want_n:
+            raise RuntimeError("trade-ledger count mismatch %s: %d != %d" % (rid, counts[rid], want_n))
+        delta = abs(round(gross_by_config[rid], 2) - float(expected["agg"]["gross_total"]))
+        if delta > 0.011:
+            raise RuntimeError("trade-ledger gross reconciliation mismatch %s: %.4f bps" % (rid, delta))
+    print("TRADE LEDGER RECONCILED", len(expected_rows), "config rows;", 
+          sum(counts.values()), "configuration-trade rows; baseline refs", len(ledger)-sum(counts.values()),
+          flush=True)
+    return ledger
 
 
 def enrich_trade_ledger(A, panels, ledger):
@@ -666,13 +845,13 @@ def main():
         print("FEED CONTRIBUTORS", day, d["source_count_by_feed"], flush=True)
     started = time.time()
     A = SG.load_engine(a.engine, cfg)
-    trade_ledger = [] if a.trades_out else None
     rows, eq, compute_s = compute_306(
         A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n,
-        fixtures=BE.load_json(a.fixtures) if use_fixtures else None,
-        trade_ledger=trade_ledger)
+        fixtures=BE.load_json(a.fixtures) if use_fixtures else None)
     summary = compact_summary(rows, days)
     if a.trades_out:
+        trade_ledger = collect_trade_ledger(
+            A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, expected_rows=rows)
         trade_frame = enrich_trade_ledger(A, panels, trade_ledger)
         os.makedirs(os.path.dirname(os.path.abspath(a.trades_out)), exist_ok=True)
         trade_frame.to_parquet(a.trades_out, index=False, compression="zstd")
