@@ -74,6 +74,53 @@ def write_zip(path, df, header=True):
 
 CAND = candles_from(PART, 0.01)
 CZIP = write_zip(os.path.join(TMP, "candle.zip"), CAND.reset_index())
+# A2: OKX publication files are UTC+8 labelled, so a file labelled DAY starts at DAY-8h.
+CAND_PUB = CAND.copy(); CAND_PUB.index = CAND_PUB.index - 8 * 3600000
+CZIP_PUB = write_zip(os.path.join(TMP, "candle_pub.zip"), CAND_PUB.reset_index())
+
+
+def t_pub_bounds():
+    assert OC.pub_bounds_ms(DAY) == (LO - 8 * 3600000, LO + 16 * 3600000)
+    assert OC.next_day("2026-01-31") == "2026-02-01"
+    assert OC.next_day("2026-08-31") == "2026-09-01"
+
+
+def t_stitch_utc_day():
+    """File D covers [D-8h, D+16h); file D+1 covers [D+16h, D+40h). UTC day D needs both."""
+    a = pd.DataFrame({"o": 1.0}, index=np.arange(LO - 8 * 3600000, LO + 16 * 3600000, 60000))
+    b = pd.DataFrame({"o": 2.0}, index=np.arange(LO + 16 * 3600000, LO + 40 * 3600000, 60000))
+    allc = pd.concat([a, b]).sort_index()
+    s = OC.utc_day_slice(allc, DAY)
+    assert len(s) == 1440 and s.index.min() == LO and s.index.max() == LO + 1439 * 60000
+    v = s["o"].to_numpy()
+    assert (v[:960] == 1.0).all() and (v[960:] == 2.0).all()
+
+
+def t_duplicate_volume_columns():
+    """Observed OKX spot layout: vol=base, vol_ccy==vol_quote (identical quote columns)."""
+    d = pd.DataFrame({"o": PART["open"], "h": PART["hi"], "l": PART["lo"], "c": PART["close"],
+                      "vol": PART["vol"], "vol_ccy": PART["quote"], "vol_quote": PART["quote"]})
+    d.index = PART.index
+    um = OC.identify_units(CFG, PART, d, "BTC_spot", DAY)
+    assert um["ctval"] == 1.0 and um["base_col"] == "vol" and um["quote_col"] == "vol_ccy"
+    assert um["evidence"]["_duplicate_columns"] == {"vol_quote": "vol_ccy"}
+
+
+def t_boundary_sizes():
+    b = OC.load_boundary(CFG)
+    s = OC.load_sizes(CFG)
+    assert len(b) == 4
+    for fk, kinds in b.items():
+        assert set(kinds) == {"trades", "candlesticks"}
+        for kind, per_day in kinds.items():
+            assert list(per_day) == ["2026-09-01"] and int(per_day["2026-09-01"]) > 0
+            assert OC.size_for(s, b, fk, kind, "2026-09-01") == int(per_day["2026-09-01"])
+            assert OC.size_for(s, b, fk, kind, "2026-01-05") == int(s[fk][kind]["2026-01-05"])
+            try:
+                OC.size_for(s, b, fk, kind, "2026-10-01")
+                raise AssertionError("uncensused day was not refused")
+            except KeyError:
+                pass
 
 
 def t_toms():
@@ -110,7 +157,7 @@ def t_header():
 
 def t_read_candles():
     st = {}
-    c = OC.read_candles(CZIP, DAY, st)
+    c = OC.read_candles(CZIP_PUB, DAY, st)
     assert len(c) == NMIN and st["candle_median_gap_ms"] == 60000.0
     assert set(["o", "h", "l", "c", "vol", "volccy", "volccyquote"]) <= set(c.columns)
     assert np.allclose(c["volccy"].to_numpy(), PART["vol"].to_numpy() * 0.01)
@@ -118,7 +165,7 @@ def t_read_candles():
 
 def t_read_candles_positional():
     st = {}
-    p = write_zip(os.path.join(TMP, "candle_nohdr.zip"), CAND.reset_index(), header=False)
+    p = write_zip(os.path.join(TMP, "candle_nohdr.zip"), CAND_PUB.reset_index(), header=False)
     c = OC.read_candles(p, DAY, st)
     assert len(c) == NMIN and not st["candle_cols"]["has_header"]
     assert np.allclose(c["o"].to_numpy(), PART["open"].to_numpy())

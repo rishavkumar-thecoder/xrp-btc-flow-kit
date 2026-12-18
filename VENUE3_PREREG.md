@@ -138,3 +138,32 @@ Fix (diagnostics only):
 is an explicit, human-directed retry after a disclosed fix; the no-automatic-retry rule for monthly
 runs is unchanged.
 
+### A2 — OKX daily archives are labelled in UTC+8 (run `50248804899`)
+
+The A1 diagnostics answered the question in one shot. `BTC-USDT-candlesticks-2026-01-05.zip` contains
+**exactly 1440 rows spanning `2026-01-04T16:00:00Z … 2026-01-05T15:59:00Z`** — offset **−8.0 h**, with
+480 of 1440 rows outside the UTC day. Real header:
+`instrument_name,open,high,low,close,vol,vol_ccy,vol_quote,open_time,confirm`.
+For BTC **spot**: `vol` = base coin, `vol_ccy` and `vol_quote` are **numerically identical** quote columns.
+
+Changes (design, disclosed before the next dispatch):
+
+1. **Publication window.** File labelled `D` covers `[D−1 16:00Z, D 16:00Z)`. The corpus stays in
+   **true UTC days** (BN4/BY4 parity, frozen-engine day convention). Each UTC day is stitched from the
+   two adjacent publication files `D` and `D+1`; overlapping/duplicate candle timestamps → STOP.
+2. **Boundary file.** Completing `2026-08-31` UTC therefore requires the file labelled `2026-09-01`.
+   **Only its `2026-08-31T16:00Z…23:59Z` rows are used**; every other row is discarded and never
+   persisted, never tested. Its 8 file sizes were pre-registered by HEAD (0 body bytes) *before*
+   dispatch. A hard assertion refuses any persisted row outside the teacher window, and per-feed
+   discarded-row counts are recorded in `scope_audit`. The sealed tail is not opened: no marker is
+   written and no tail day enters the corpus.
+3. **Duplicate volume columns** are collapsed to a deterministic representative — two identical
+   arrays are one piece of evidence, not two. The collapse is recorded in the report.
+4. Sources per run = `4×(N+1)` trade files + 4 candle files; the driver's independent count check
+   was updated to match.
+
+**Unchanged:** exact official-candle comparison and all tolerances, the ctVal candidate set, the
+pooled side rule, hash locking, byte-size pre-registration, HF isolation, UNSPENT status, zero
+strategy tests.
+
+

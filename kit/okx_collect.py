@@ -31,6 +31,18 @@ def load_sizes(cfg):
         return json.load(f)["sizes"]
 
 
+def load_boundary(cfg):
+    with open(os.path.join(HERE, cfg["expected_sizes_file"]), encoding="utf-8") as f:
+        return json.load(f).get("boundary", {})
+
+
+def size_for(sizes, boundary, fk, kind, day):
+    """Pre-registered byte size; a file that was never censused is REFUSED (KeyError)."""
+    if day in sizes[fk][kind]:
+        return sizes[fk][kind][day]
+    return boundary[fk][kind][day]
+
+
 class GuardedRedirect(urllib.request.HTTPRedirectHandler):
     def __init__(self, cfg):
         self.cfg = cfg
@@ -61,6 +73,27 @@ def month_bounds_ms(ym):
     nxt = "%04d-%02d-01" % (y + (m == 12), (m % 12) + 1)
     hi, _ = day_bounds_ms(nxt)
     return lo, hi
+
+
+# A2 (probe#2 run 50248804899): OKX labels its daily archives in UTC+8. The file labelled D
+# covers [D-1 16:00Z, D 16:00Z) — measured offset -8.0h, 480/1440 rows outside the UTC day.
+# The corpus stays in TRUE UTC days (BN4/BY4 parity), so each UTC day is stitched from the
+# two adjacent publication files D and D+1.
+PUB_OFFSET_H = -8
+
+
+def pub_bounds_ms(label_day):
+    lo, _ = day_bounds_ms(label_day)
+    return lo + PUB_OFFSET_H * 3600000, lo + (24 + PUB_OFFSET_H) * 3600000
+
+
+def next_day(day):
+    return (datetime.date.fromisoformat(day) + datetime.timedelta(days=1)).isoformat()
+
+
+def utc_day_slice(cand_all, day):
+    lo, hi = day_bounds_ms(day)
+    return cand_all[(cand_all.index >= lo) & (cand_all.index < hi)]
 
 
 def download(url, dest, cfg):
@@ -232,7 +265,7 @@ def read_candles(path, day, stats):
     with zipfile.ZipFile(path) as z, z.open(zip_one(path)) as f:
         df = pd.read_csv(f, header=0 if has_hdr else None)
     names = [str(c).strip().lower() for c in df.columns] if has_hdr else ["v%d" % i for i in range(df.shape[1])]
-    lo, hi = day_bounds_ms(day)
+    lo, hi = pub_bounds_ms(day)
     ti = None
     if has_hdr:
         for c in C_TIME:
@@ -257,7 +290,7 @@ def read_candles(path, day, stats):
     stats["ts_diag"] = dict(n=int(len(ts)), min_ms=int(ts.min()), max_ms=int(ts.max()),
                             min_iso=datetime.datetime.fromtimestamp(int(ts.min()) / 1000, datetime.timezone.utc).isoformat(),
                             max_iso=datetime.datetime.fromtimestamp(int(ts.max()) / 1000, datetime.timezone.utc).isoformat(),
-                            day_lo_ms=lo, day_hi_ms=hi, n_outside_day=outside,
+                            pub_lo_ms=lo, pub_hi_ms=hi, n_outside_pub_window=outside,
                             offset_hours_vs_day_lo=round((int(ts.min()) - lo) / 3600000.0, 4),
                             first5=[int(x) for x in ts[:5]], last5=[int(x) for x in ts[-5:]])
     print("CANDLE DIAG %s rows=%d ts=%s..%s outside_day=%d offset_h=%.4f head=%r" % (
@@ -301,7 +334,7 @@ def read_candles(path, day, stats):
     if out.index.has_duplicates:
         raise RuntimeError("CANDLE: duplicate timestamps (%d)" % int(out.index.duplicated().sum()))
     if not ((out.index.to_numpy() >= lo) & (out.index.to_numpy() < hi)).all():
-        raise RuntimeError("CANDLE: rows outside day %s" % day)
+        raise RuntimeError("CANDLE: rows outside publication window of %s (UTC%+d)" % (day, PUB_OFFSET_H))
     if (out.index.to_numpy() % 60000 != 0).any():
         raise RuntimeError("CANDLE: timestamps not minute-aligned")
     d = np.diff(out.index.to_numpy())
@@ -512,8 +545,18 @@ def identify_units(cfg, part, cand, feedkey, day):
     tol = float(cfg["ctval_rel_tol"])
     cands = [float(x) for x in cfg["ctval_candidates"][feedkey]]
     volcols = [c for c in cand.columns if c not in ("o", "h", "l", "c")]
+    # A2: OKX spot publishes vol_ccy and vol_quote as IDENTICAL columns. Numerically identical
+    # columns are one piece of evidence, not two: collapse to a deterministic representative.
+    reps, dups = [], {}
+    for c in volcols:
+        same = next((r for r in reps if np.array_equal(cand[c].to_numpy(), cand[r].to_numpy())), None)
+        if same is None:
+            reps.append(c)
+        else:
+            dups[c] = same
+    volcols = reps
     raw_vol = part["vol"]; raw_quote = part["quote"]
-    ev, base_hits, quote_hits, contract_hits = {}, [], [], []
+    ev, base_hits, quote_hits, contract_hits = {"_duplicate_columns": dups}, [], [], []
     for c in volcols:
         mv, sv, nv = _ratio_stats(raw_vol, cand[c])
         mq, sq, nq = _ratio_stats(raw_quote, cand[c])
@@ -734,43 +777,56 @@ def run(root, month=None, probe=None, cfg=None):
         rep["gates"]["G2_scope"] = "PASS (%d days, teacher only)" % len(days)
         rep["gates"]["G3_allowlist"] = "PASS (every URL + redirect checked)"
         sizes = load_sizes(cfg)
+        boundary = load_boundary(cfg)
+        pub_days = days + [next_day(days[-1])]        # A2: UTC+8 publication stitching
+        rep["publication_days"] = pub_days
+        rep["publication_offset_hours"] = PUB_OFFSET_H
+        mlo, mhi = day_bounds_ms(probe) if probe else month_bounds_ms(ym)
         feed_of = {(f["asset"], f["market"]): f for f in cfg["feeds"]}
         parts, cands, unit_map, daystats = {}, {}, {}, {}
         for key in cfg["series"]:
             key = tuple(key); f = feed_of[key]; fk = "%s_%s" % key
-            cands[key] = {}
-            for d in days:
-                ymd = d.replace("-", "")
-                curl = cfg["candles_url"].format(ymd=ymd, inst=f["inst"], day=d)
+            cframes = []
+            for pd_ in pub_days:
+                ymd = pd_.replace("-", "")
+                curl = cfg["candles_url"].format(ymd=ymd, inst=f["inst"], day=pd_)
                 cdest = os.path.join(raw, os.path.basename(curl))
-                cst = fetch(curl, cdest, cfg, expect=sizes[fk]["candlesticks"][d])
+                cst = fetch(curl, cdest, cfg, expect=size_for(sizes, boundary, fk, "candlesticks", pd_))
                 cstats = {}
-                rep["last_attempt"] = dict(feed=fk, pub="candlesticks", day=d, url=curl,
+                rep["last_attempt"] = dict(feed=fk, pub="candlesticks", day=pd_, url=curl,
                                            bytes=cst["bytes"], sha256=cst["sha256"], stats=cstats)
-                cands[key][d] = read_candles(cdest, d, cstats)
+                cframes.append(read_candles(cdest, pd_, cstats))
                 os.remove(cdest)
-                if d == days[0]:
-                    cst.update(cstats); cst.update(feed=fk, pub="candlesticks", day=d)
+                if pd_ == pub_days[0]:
+                    cst.update(cstats); cst.update(feed=fk, pub="candlesticks", day=pd_)
                     rep["sources"].append(cst)
+            cand_all = pd.concat(cframes).sort_index()
+            if cand_all.index.has_duplicates:
+                raise RuntimeError("CANDLE STITCH %s: overlapping publication files" % fk)
+            cands[key] = {d: utc_day_slice(cand_all, d) for d in days}
             part = None
-            for d in days:
-                ymd = d.replace("-", "")
-                turl = cfg["trades_url"].format(ymd=ymd, inst=f["inst"], day=d)
+            for pd_ in pub_days:
+                ymd = pd_.replace("-", "")
+                turl = cfg["trades_url"].format(ymd=ymd, inst=f["inst"], day=pd_)
                 tdest = os.path.join(raw, os.path.basename(turl))
-                tst = fetch(turl, tdest, cfg, expect=sizes[fk]["trades"][d])
-                st = {"feed": fk, "day": d}
-                rep["last_attempt"] = dict(feed=fk, pub="trades", day=d, url=turl,
+                tst = fetch(turl, tdest, cfg, expect=size_for(sizes, boundary, fk, "trades", pd_))
+                st = {"feed": fk, "day": pd_}
+                rep["last_attempt"] = dict(feed=fk, pub="trades", day=pd_, url=turl,
                                            bytes=tst["bytes"], sha256=tst["sha256"], stats=st)
-                lo, hi = day_bounds_ms(d)
-                p = stream_trades(tdest, lo, hi, cfg, st, cands[key][d], d)
+                lo, hi = pub_bounds_ms(pd_)
+                p = stream_trades(tdest, lo, hi, cfg, st, cand_all, pd_)
                 os.remove(tdest)
                 st.pop("cfg_price_min", None); st.pop("cfg_price_runnerup_max", None)
                 tst.update(st)
-                if d != days[0]:
+                if pd_ != pub_days[0]:
                     tst.pop("raw_head", None); tst.pop("layout_evidence", None)
                 rep["sources"].append(tst)
                 part = merge_parts(part, p)
             parts[key] = part
+            used = part[(part.index >= mlo) & (part.index < mhi)]
+            rep.setdefault("scope_audit", {})[fk] = dict(
+                rows_total=int(part["n"].sum()), rows_used=int(used["n"].sum()),
+                rows_discarded_outside_window=int(part["n"].sum() - used["n"].sum()))
             um = identify_units(cfg, part, cands[key][days[0]], fk, days[0])
             unit_map[key] = um
             rep["units"][fk] = dict(ctval=um["ctval"], base_col=um["base_col"], quote_col=um["quote_col"],
@@ -815,6 +871,14 @@ def run(root, month=None, probe=None, cfg=None):
                 daystats.setdefault(d, {})[fk] = dict(st, candle=cs)
                 frames.append(df)
             kls[key] = pd.concat(frames, ignore_index=True)
+        tlo, _ = day_bounds_ms(cfg["teacher_start"])
+        _, thi = day_bounds_ms(cfg["teacher_end"])
+        for (a, m), kl in kls.items():
+            if int(kl.open_time_ms.min()) < tlo or int(kl.open_time_ms.max()) >= thi:
+                raise RuntimeError("G2 SCOPE: persisted %s_%s rows outside the teacher window" % (a, m))
+        rep["gates"]["G2_scope"] = ("PASS (%d UTC days, teacher only; UTC%+d publication files stitched, "
+                                    "out-of-window rows discarded, persisted rows asserted inside teacher)"
+                                    % (len(days), PUB_OFFSET_H))
         rep["gates"]["G5_grid"] = "PASS (%d days x 1440 x 4)" % len(days)
         rep["gates"]["G6a_official_candle_exact"] = "PASS (OHLC rel<=1e-9, volumes rel<=1e-6, every minute)"
         rep["days"] = daystats

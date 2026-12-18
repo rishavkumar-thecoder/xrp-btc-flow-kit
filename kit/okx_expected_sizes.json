@@ -1,5 +1,40 @@
 {
 "body_bytes_received": 0,
+"boundary": {
+"BTC_perpetual": {
+"candlesticks": {
+"2026-09-01": 43370
+},
+"trades": {
+"2026-09-01": 13953306
+}
+},
+"BTC_spot": {
+"candlesticks": {
+"2026-09-01": 45564
+},
+"trades": {
+"2026-09-01": 3367636
+}
+},
+"XRP_perpetual": {
+"candlesticks": {
+"2026-09-01": 34534
+},
+"trades": {
+"2026-09-01": 3992679
+}
+},
+"XRP_spot": {
+"candlesticks": {
+"2026-09-01": 41936
+},
+"trades": {
+"2026-09-01": 945809
+}
+}
+},
+"boundary_note": "OKX labels daily files in UTC+8: file D covers [D-1 16:00Z, D 16:00Z). Completing 2026-08-31 UTC needs the file labelled 2026-09-01; only its 2026-08-31T16:00Z..23:59Z rows are used, all other rows are discarded and never persisted. HEAD-only census, 0 body bytes.",
 "days": 243,
 "lane": "OKX_OX4_COLLECTION_R1",
 "method": "HEAD_only_metadata_census",
