@@ -1,0 +1,208 @@
+name: s10-xrpperp-top10-oos
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run_id:
+        description: "Run ID holding the collected oos-pq-binance-* artifacts"
+        required: true
+        default: "50371154209"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow
+      - name: Download cached Binance Oct-Nov artifacts from run ${{ inputs.source_run_id }}
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.source_run_id }}
+          github-token: ${{ github.token }}
+          pattern: oos-pq-binance-*
+          path: oos_in
+          merge-multiple: false
+      - name: Evaluate Top 10 XRP-perp ONLY cells on untouched Oct-Nov 2026 (61 days)
+        run: |
+          python - << 'PY'
+          import calendar, datetime, json, os, shutil, sys
+          import numpy as np, pandas as pd
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+
+          os.makedirs("oos_flat", exist_ok=True)
+          for item in sorted(os.listdir("oos_in")):
+              if item.startswith("oos-pq-binance-"):
+                  ym = item[len("oos-pq-binance-"):]
+                  dst = os.path.join("oos_flat", f"binance_{ym}")
+                  if os.path.exists(dst): shutil.rmtree(dst)
+                  shutil.copytree(os.path.join("oos_in", item), dst)
+
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+          months = ["2026-10", "2026-11"]
+          parts = []
+          for ym in months:
+              df = pd.read_parquet(os.path.join("oos_flat", f"binance_{ym}", f"flow_{ym}.parquet"))
+              parts.append(df[(df["asset"] == "XRP") & (df["market"] == "perpetual")].copy())
+          xrp = pd.concat(parts, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+
+          all_days = []
+          for ym in months:
+              y, m = int(ym[:4]), int(ym[5:7])
+              for d in range(1, calendar.monthrange(y, m)[1] + 1):
+                  all_days.append(f"{y:04d}-{m:02d}-{d:02d}")
+          day_ts = []
+          for d in all_days:
+              dt = datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+              t0 = int(dt.timestamp() * 1000)
+              day_ts.append(t0 + np.arange(1440, dtype="int64") * 60_000)
+          grid_ts = np.concatenate(day_ts)
+          ts_idx = pd.Index(grid_ts, name="open_time_ms")
+          ref = xrp.set_index("open_time_ms").reindex(ts_idx)
+
+          O = ref["open"].to_numpy(dtype=np.float64)
+          H = ref["high"].to_numpy(dtype=np.float64)
+          L = ref["low"].to_numpy(dtype=np.float64)
+          C = ref["close"].to_numpy(dtype=np.float64)
+          qv = np.nan_to_num(ref["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbq = np.nan_to_num(ref["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          buy = tbq[:, None]
+          sell = np.maximum(0.0, qv - tbq)[:, None]
+          n_days = len(all_days)
+          dm_arr = np.array([0 if d[:7] == "2026-10" else 1 for d in all_days], dtype=np.int32)
+
+          TOP10 = [
+              (120, 5, 0.10, 60.0, 30),
+              (120, 5, 0.10, 60.0, 60),
+              (120, 5, 0.10, 60.0,  0),
+              (120, 5, 0.10, 30.0, 30),
+              (120, 5, 0.10, 30.0, 60),
+              (120, 5, 0.10, 30.0,  0),
+              (120, 3, 0.10, 60.0, 30),
+              (120, 3, 0.10, 60.0, 60),
+              (120, 3, 0.10, 60.0,  0),
+              (120, 3, 0.10, 30.0,  0),
+          ]
+
+          def sim_trades(fdn, fup, exs, exl, side, sl_bps, min_hold):
+              init_frac = sl_bps / 1e4
+              tg, td, th = [], [], []
+              stops = 0
+              for i in range(n_days):
+                  lo, hi = i * 1440, (i + 1) * 1440
+                  t = lo
+                  while t < hi - 1:
+                      s = 0
+                      if fdn[t] and side != 1:
+                          s = -1
+                      elif fup[t] and side != -1:
+                          s = 1
+                      if s == 0:
+                          t += 1
+                          continue
+                      e = t + 1
+                      ep = O[e]
+                      if not (ep > 0):
+                          t += 1
+                          continue
+                      sp = ep * (1.0 + init_frac) if s == -1 else ep * (1.0 - init_frac)
+                      ex = exs if s == -1 else exl
+                      xb = hi - 1
+                      xp = C[hi - 1]
+                      rs = False
+                      j = e
+                      mh_bar = e + min_hold
+                      while j < hi:
+                          if s == -1 and H[j] >= sp:
+                              xp = sp if sp > O[j] else O[j]
+                              xb = j; rs = True; break
+                          if s == 1 and L[j] <= sp:
+                              xp = sp if sp < O[j] else O[j]
+                              xb = j; rs = True; break
+                          if j >= mh_bar and j < hi - 1 and ex[j]:
+                              xp = O[j + 1]; xb = j + 1; break
+                          j += 1
+                      tg.append(s * (xp - ep) / ep * 1e4)
+                      td.append(i)
+                      th.append(xb - e)
+                      if rs: stops += 1
+                      t = xb
+              tr_n = len(tg)
+              if tr_n == 0:
+                  return dict(trades=0, stops=0, avg_hold=0.0, wr=0.0, gross=0.0, gross_per_tr=0.0,
+                              net13=0.0, oct_n13=0.0, nov_n13=0.0, net50=0.0, ex_bt=0.0,
+                              dd=0.0, r_dd=0.0, sharpe=0.0, mo_pos=0)
+              ga = np.array(tg, dtype=np.float64)
+              n13 = ga - 2.6
+              n50 = ga - 10.0
+              da = np.zeros(n_days, dtype=np.float64)
+              np.add.at(da, np.array(td, dtype=np.int32), n13)
+              cum = np.cumsum(da)
+              peak = np.maximum.accumulate(np.concatenate([[0.0], cum]))[1:]
+              dd = float(np.max(peak - cum))
+              sd = float(np.std(da, ddof=1))
+              sh = float((np.mean(da) / sd) * np.sqrt(365.0)) if sd > 0 else 0.0
+              ms = np.zeros(2, dtype=np.float64)
+              np.add.at(ms, dm_arr, da)
+              nt = float(n13.sum())
+              return dict(
+                  trades=tr_n, stops=stops,
+                  stop_rate=round(stops / tr_n, 4),
+                  avg_hold=round(float(np.mean(th)), 1),
+                  wr=round(float(np.mean(n13 > 0)), 4),
+                  gross=round(float(ga.sum()), 2),
+                  gross_per_tr=round(float(ga.mean()), 2),
+                  net13=round(nt, 2),
+                  oct_n13=round(float(ms[0]), 2),
+                  nov_n13=round(float(ms[1]), 2),
+                  net50=round(float(n50.sum()), 2),
+                  ex_bt=round(nt - float(n13.max()), 2),
+                  dd=round(dd, 2),
+                  r_dd=round(nt / dd, 2) if dd > 0 else 0.0,
+                  sharpe=round(sh, 2),
+                  mo_pos=int(np.sum(ms > 0)),
+              )
+
+          rat = A.ratio(buy, sell, 120)
+          sig_cache = {}
+          for K in (3, 5):
+              chg = A.lagdiff(rat, K)[:, 0]
+              dn = chg <= -0.10
+              up = chg >= 0.10
+              fdn = dn & (~np.concatenate([[False], dn[:-1]]))
+              fup = up & (~np.concatenate([[False], up[:-1]]))
+              sig_cache[(120, K, 0.10)] = (fdn, fup, up, dn)
+
+          both_rows, ls_rows = [], []
+          for W, K, TH, SL, MH in TOP10:
+              fdn, fup, up, dn = sig_cache[(W, K, TH)]
+              r = sim_trades(fdn, fup, up, dn, 0, SL, MH)
+              r.update(W=W, K=K, TH=TH, SL=SL, min_hold=MH, side="both")
+              both_rows.append(r)
+              for s_int, s_str in ((1, "long"), (-1, "short")):
+                  sr = sim_trades(fdn, fup, up, dn, s_int, SL, MH)
+                  sr.update(W=W, K=K, TH=TH, SL=SL, min_hold=MH, side=s_str)
+                  ls_rows.append(sr)
+
+          os.makedirs("out_oos_top10", exist_ok=True)
+          with open("out_oos_top10/s10_xrpperp_top10_oos_summary.json", "w") as f:
+              json.dump({"days": n_days, "months": months, "source_run_id": "${{ inputs.source_run_id }}",
+                         "both": both_rows, "long_short": ls_rows}, f, indent=2)
+          print(f"DONE days={n_days} both={len(both_rows)} ls={len(ls_rows)}", flush=True)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s10-xrpperp-top10-oos-results
+          path: out_oos_top10/
+          retention-days: 14
