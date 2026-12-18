@@ -145,6 +145,25 @@ def t_layout_source_flag_not_side():
     assert st["layout_evidence"]["side_candidates"] == [2, 6]
 
 
+def t_units_xrp_perp_contracts():
+    """Exact probe#4 evidence: vol=contracts, vol_ccy=base(x100), vol_quote=quote(x100).
+    With 1.0 admissible as a ctVal the contract column would tie with the base column."""
+    d = pd.DataFrame({"o": PART["open"], "h": PART["hi"], "l": PART["lo"], "c": PART["close"],
+                      "vol": PART["vol"], "vol_ccy": PART["vol"] * 100.0,
+                      "vol_quote": PART["quote"] * 100.0})
+    d.index = PART.index
+    um = OC.identify_units(CFG, PART, d, "XRP_perpetual", DAY)
+    assert um["ctval"] == 100.0 and um["contract_col"] == "vol" and um["base_col"] == "vol_ccy"
+    assert um["quote_col"] == "vol_quote"
+    assert um["evidence"]["_declared_ctval"] == 100.0
+
+
+def t_units_refuses_undeclared_multiplier():
+    """A publisher change to an unregistered multiplier must STOP, not be adopted."""
+    d = candles_from(PART, 10.0)   # 10.0 is in the diagnostic candidate list but NOT declared
+    raises(lambda: OC.identify_units(CFG, PART, d, "XRP_perpetual", DAY), "G6b UNIT")
+
+
 def t_toms():
     assert OC.to_ms([1767571200000])[0] == 1767571200000
     assert OC.to_ms([1767571200])[0] == 1767571200000

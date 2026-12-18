@@ -189,5 +189,22 @@ Fix (both strictly tightening):
 Two new offline tests reproduce the exact observed header and the `source`-flag trap.
 **No gate relaxed, no tolerance changed.**
 
+### A4 — ctVal must equal the pre-registered value (run `50249923400`)
+
+Probe#4 parsed **all four feeds** and identified units for BTC spot, BTC perp and XRP spot, then
+stopped fail-closed on `XRP_perpetual`: `base_hits = [('vol', 1.0), ('vol_ccy', 100.0)]`.
+The evidence is unambiguous — `vol` ratio **1.0** (contracts), `vol_ccy` ratio **100.0** (base),
+`vol_quote` quote-ratio **100.0**, each with spread **2.2e-16**: our trade reconstruction reproduces
+OKX's official volumes *exactly*, and XRP-USDT-SWAP ctVal is **100 XRP**, exactly as pre-registered.
+
+The ambiguity was my own candidate list: it allowed `1.0` for a swap, so the **contract** column also
+qualified as a "base column".
+
+Fix (**strictly tighter**): ctVal must equal the feed's **declared** value (spot 1.0, BTC perp 0.01,
+XRP perp 100.0). The candidate list is retained only as a diagnostic; any other multiplier STOPs the
+run and would require a new amendment. Two new tests: the exact XRP-perp evidence, and refusal of an
+undeclared multiplier (`10.0`, which is in the diagnostic list but not declared).
+
+
 
 

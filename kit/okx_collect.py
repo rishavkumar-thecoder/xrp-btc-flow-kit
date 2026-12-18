@@ -549,9 +549,15 @@ def _ratio_stats(ours, official):
 
 
 def identify_units(cfg, part, cand, feedkey, day):
-    """Identify contract/base/quote columns and ctVal from OKX's own candles. Fail-closed."""
+    """Identify contract/base/quote columns and ctVal from OKX's own candles. Fail-closed.
+
+    A4: ctVal must equal the feed's PRE-REGISTERED value. The candidate list is kept only as a
+    diagnostic; adopting a different multiplier is refused, never silent. This also removes the
+    contract-vs-base ambiguity a swap would have if 1.0 were an admissible ctVal.
+    """
     tol = float(cfg["ctval_rel_tol"])
-    cands = [float(x) for x in cfg["ctval_candidates"][feedkey]]
+    declared = {("%s_%s" % (f["asset"], f["market"])): float(f["ctval"]) for f in cfg["feeds"]}
+    cands = [declared[feedkey]]
     volcols = [c for c in cand.columns if c not in ("o", "h", "l", "c")]
     # A2: OKX spot publishes vol_ccy and vol_quote as IDENTICAL columns. Numerically identical
     # columns are one piece of evidence, not two: collapse to a deterministic representative.
@@ -564,7 +570,9 @@ def identify_units(cfg, part, cand, feedkey, day):
             dups[c] = same
     volcols = reps
     raw_vol = part["vol"]; raw_quote = part["quote"]
-    ev, base_hits, quote_hits, contract_hits = {"_duplicate_columns": dups}, [], [], []
+    ev, base_hits, quote_hits, contract_hits = {"_duplicate_columns": dups,
+                                                "_declared_ctval": declared[feedkey],
+                                                "_candidates_diagnostic": cfg["ctval_candidates"][feedkey]}, [], [], []
     for c in volcols:
         mv, sv, nv = _ratio_stats(raw_vol, cand[c])
         mq, sq, nq = _ratio_stats(raw_quote, cand[c])
