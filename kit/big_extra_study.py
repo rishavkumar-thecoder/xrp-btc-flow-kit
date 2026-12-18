@@ -30,7 +30,7 @@ def true_range(d,n):
 def make_row(rid,params,role,per_day,rows_by_day,days,cfg):
  return BS.row_pack(rid,params,role,per_day,rows_by_day,days,cfg)
 
-def axis_and_tighten(A,panels,days,cfg,ng,eg,lo,n,trade_ledger=None):
+def axis_and_tighten(A,panels,days,cfg,ng,eg,lo,n):
  cache={d:{} for d in days}
  trc={d:true_range(panels[d],n) for d in days}
  rows={}; eq_custom={}; eq_tighten={}
@@ -66,15 +66,6 @@ def axis_and_tighten(A,panels,days,cfg,ng,eg,lo,n,trade_ledger=None):
    params=dict(cell=cid,windows=c["windows"],k=c["k"],th=c["th"],side_mode=side_mode,
                stop_mode=stop_mode,buf_bps=None)
    rows[rid]=make_row(rid,params,role,per[vid],rbd[vid],days,cfg)
-   if trade_ledger is not None:
-    for day in days:
-     for tr in rbd[vid][day]:
-      rec=dict(config_id=rid,row_role=role,base_cell=cid,exit_family="frozen_engine",
-               exit_variant=vid,windows="_".join(str(x) for x in c["windows"]),
-               k=int(c["k"]),theta=float(c["th"]),side_mode=side_mode,
-               stop_mode=stop_mode,buffer_bps=None,**tr)
-      rec["base_trade_id"]="%s|%s|%s|%s|%s"%(cid,day,tr["sig"],tr["entry"],tr["side"])
-      trade_ledger.append(rec)
  # ---- Stop-tightening variants; NONE is already in the 524-core census ----
  tg=eg["tighten"]; cells={c["id"]:c for c in ng["cells"] if c["id"] in tg["cells"]}
  wc=tg["warning_cell"]
@@ -103,15 +94,6 @@ def axis_and_tighten(A,panels,days,cfg,ng,eg,lo,n,trade_ledger=None):
    params=dict(cell=cid,windows=c["windows"],k=c["k"],th=c["th"],side="both",
                side_mode="both",stop_mode="static_06",buf_bps=b)
    rows[rid]=make_row(rid,params,"tighten",per[b],rbd[b],days,cfg)
-   if trade_ledger is not None:
-    for day in days:
-     for tr in rbd[b][day]:
-      rec=dict(config_id=rid,row_role="tighten",base_cell=cid,exit_family="stop_tighten",
-               exit_variant="%db"%b,windows="_".join(str(x) for x in c["windows"]),
-               k=int(c["k"]),theta=float(c["th"]),side_mode="both",
-               stop_mode="static_06",buffer_bps=int(b),**tr)
-      rec["base_trade_id"]="%s|%s|%s|%s|%s"%(cid,day,tr["sig"],tr["entry"],tr["side"])
-      trade_ledger.append(rec)
  return rows,dict(sim_custom=eq_custom,tighten=eq_tighten)
 
 def pack_exit_variant(rid,x,kind):
