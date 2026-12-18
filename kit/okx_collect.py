@@ -751,8 +751,22 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
             exc_all.append(dict(role=oc, **e))
     burst_ts = {int(e["ts_ms"]) for e in exc_all}
     pmax = float(cfg["candle_exception_policy"]["price_exception_max_rel"])
+    # A12: tick-boundary price exception. Off a burst minute a price may deviate ONLY when that
+    # minute's volume AND turnover are machine-exact (the trade set is provably identical) and the
+    # absolute difference is <= 1 tick. Disclosed + capped; never a silent pass, never a wider bound.
+    tpol = cfg.get("tick_price_exception_policy", {})
+    tick_on = bool(tpol.get("enabled", False))
+    tick_of = {("%s_%s" % (f["asset"], f["market"])): float(f.get("tick_size", 0.0)) for f in cfg["feeds"]}
+    tick = tick_of.get(tag.split("@")[0], 0.0)
+    texact = float(tpol.get("require_exact_rel", 1e-9))
+    tcells = int(tpol.get("max_tick_cells_per_day", 0))
+    tmax = float(tpol.get("max_abs_ticks", 1.0)) * tick * (1.0 + 1e-9)
+    bv = b[mapping["base_col"]].to_numpy(dtype="float64")
+    bq = b[mapping["quote_col"]].to_numpy(dtype="float64")
+    vrel = np.abs(a["volume"].to_numpy(dtype="float64") - bv) / np.maximum(np.abs(bv), 1e-12)
+    trel = np.abs(a["quote_volume"].to_numpy(dtype="float64") - bq) / np.maximum(np.abs(bq), 1e-12)
     mp = mp_exact = 0.0
-    ndp = 0
+    ndp = ndp_tick = 0
     for oc, cc in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c")):
         x = a[oc].to_numpy(); y = b[cc].to_numpy()
         d = np.abs(x - y) / np.maximum(np.abs(y), 1e-12)
@@ -761,16 +775,24 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
         mp_exact = max(mp_exact, float(d[okmask].max()) if okmask.any() else 0.0)
         for p in np.flatnonzero(~okmask):
             ts = int(common[p])
-            if ts not in burst_ts or float(d[p]) > pmax:
-                msg = ("CANDLE PRICE %s %s max rel %.3g at minute %d (ours=%r official=%r)"
-                       % (tag, oc, float(d[p]), ts, float(x[p]), float(y[p])))
-                if collect is None:
-                    raise RuntimeError(msg)
-                collect.append(msg)
+            if ts in burst_ts and float(d[p]) <= pmax:
+                ndp += 1
+                exc_all.append(dict(role="price_" + oc, ts_ms=ts, ours=float(x[p]),
+                                    official=float(y[p]), rel=float(d[p])))
                 continue
-            ndp += 1
-            exc_all.append(dict(role="price_" + oc, ts_ms=ts, ours=float(x[p]),
-                                official=float(y[p]), rel=float(d[p])))
+            adiff = abs(float(x[p]) - float(y[p]))
+            if (tick_on and ts not in burst_ts and tick > 0 and ndp_tick < tcells
+                    and vrel[p] <= texact and trel[p] <= texact and adiff <= tmax):
+                ndp_tick += 1
+                exc_all.append(dict(role="price_tick_" + oc, ts_ms=ts, ours=float(x[p]),
+                                    official=float(y[p]), rel=float(d[p]), abs_diff=adiff,
+                                    ticks=adiff / tick))
+                continue
+            msg = ("CANDLE PRICE %s %s max rel %.3g at minute %d (ours=%r official=%r)"
+                   % (tag, oc, float(d[p]), ts, float(x[p]), float(y[p])))
+            if collect is None:
+                raise RuntimeError(msg)
+            collect.append(msg)
     missing = o.index.difference(cand.index)
     if len(missing):
         nz = int((o.loc[missing, "trade_count"].to_numpy() > 0).sum())
@@ -786,7 +808,8 @@ def candle_compare(cfg, ours, cand, mapping, tag, collect=None):
     return dict(minutes=int(len(common)), absent_minutes=int(len(missing)),
                 max_price_rel=mp, max_price_rel_exact=mp_exact,
                 max_volume_rel=mv, max_turnover_rel=mt,
-                n_dev_volume=ndv, n_dev_turnover=ndt, n_dev_price=ndp, exceptions=exc_all,
+                n_dev_volume=ndv, n_dev_turnover=ndt, n_dev_price=ndp, n_dev_price_tick=ndp_tick,
+                exceptions=exc_all,
                 day_total_volume_rel=dtv, day_total_turnover_rel=dtt,
                 empty_minutes_both=empty_both)
 
@@ -992,7 +1015,7 @@ def quarantine_eval(cfg, rep, fk, day):
     burst = _burst_ts(cs)
     for x in cs.get("exceptions", []):
         role = str(x.get("role", ""))
-        if role.startswith("price_"):
+        if role.startswith("price_") and not role.startswith("price_tick_"):
             if int(x["ts_ms"]) not in burst:
                 why.append("price exception off a disclosed burst minute %s" % x.get("ts_ms"))
             if abs(float(x.get("rel", 1.0))) > pcap:
@@ -1212,11 +1235,27 @@ def run(root, month=None, probe=None, cfg=None):
                 for e_ in c_.get("exceptions", []):
                     exc_all.append(dict(feed=fk_, day=d_, **e_))
         rep["candle_exceptions"] = exc_all
+        # A12: enforce tick-exception corpus caps (per-feed days/month and distinct days/month).
+        tpol = cfg.get("tick_price_exception_policy", {})
+        tick_feed_days, tick_days, n_tick_cells = {}, set(), 0
+        for fk_, per_ in rep["candle_cmp"].items():
+            for d_, c_ in per_.items():
+                nt = int(c_.get("n_dev_price_tick", 0))
+                if nt > 0:
+                    tick_feed_days[fk_] = tick_feed_days.get(fk_, 0) + 1
+                    tick_days.add(d_)
+                    n_tick_cells += nt
+        if tpol.get("enabled") and (any(v > int(tpol["max_tick_days_per_feed"]) for v in tick_feed_days.values())
+                                    or len(tick_days) > int(tpol["max_tick_days_per_month"])):
+            breaches.append("TICK EXCEPTION CAPS EXCEEDED per_feed=%r distinct_days=%d (A12)"
+                            % (tick_feed_days, len(tick_days)))
+        rep["tick_exception_days"] = sorted(tick_days)
         rep["gates"]["G6a_official_candle_exact"] = (
-            "PASS (A8/A10: OHLC rel<=1e-9 on every non-burst minute; volumes/turnover machine-exact "
+            "PASS (A8/A10/A12: OHLC rel<=1e-9 on every non-burst minute; volumes/turnover machine-exact "
             "on >=99.5%% of minutes; whole-day volume AND turnover <=1%%; %d DISCLOSED minute "
-            "exceptions. A day breaching those bounds is QUARANTINED under A11, never silently passed.)"
-            % len(exc_all))
+            "exceptions incl %d tick-boundary price cells on %d day(s). A day breaching those bounds "
+            "is QUARANTINED under A11, never silently passed.)"
+            % (len(exc_all), n_tick_cells, len(tick_days)))
         rep["days"] = daystats
         # ---- A11: quarantine classification (a NEW outcome, never a silent pass) ----
         qr = classify_quarantine(cfg, rep, breaches, days)

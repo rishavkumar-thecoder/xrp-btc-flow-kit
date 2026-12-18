@@ -766,6 +766,60 @@ def t_a11_full_disclosure_above_ten_minutes():
     assert ev["n_dev"] == 15 and len(ev["exceptions"]) == 15
 
 
+# --------------------------------------------------------------------------------------
+# A12: tick-boundary price exception. A price off a burst minute is disclosed ONLY when the
+# minute's volume AND turnover are machine-exact and |ours-official| <= 1 tick. Capped per day.
+# Proves both the rescue (June 22 signature) and the retained detection power.
+# --------------------------------------------------------------------------------------
+def _addabs(cand, col, positions, delta):
+    c = cand.copy()
+    v = c[col].to_numpy(dtype="float64").copy()
+    for p in positions:
+        v[p] = v[p] + delta
+    c[col] = v
+    return c
+
+
+def t_a12_tick_boundary_disclosed():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    c = _addabs(CAND, "c", [700], 0.1)                      # exactly one BTC tick (0.1)
+    cs = OC.candle_compare(CFG, _ours(), c, um, "BTC_perpetual@" + DAY)
+    assert cs["n_dev_price_tick"] == 1 and cs["n_dev_price"] == 0 and cs["n_dev_volume"] == 0
+    assert cs["max_price_rel"] > 1e-9 and cs["max_price_rel_exact"] == 0.0
+    pe = [e for e in cs["exceptions"] if e["role"] == "price_tick_close"]
+    assert len(pe) == 1 and abs(pe[0]["abs_diff"] - 0.1) < 1e-9
+
+
+def t_a12_tick_three_cells_ok():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    c = _addabs(CAND, "c", [700], 0.1)
+    c = _addabs(c, "o", [701], 0.1)
+    c = _addabs(c, "h", [701], 0.1)
+    cs = OC.candle_compare(CFG, _ours(), c, um, "BTC_perpetual@" + DAY)
+    assert cs["n_dev_price_tick"] == 3 and cs["n_dev_price"] == 0 and cs["n_dev_volume"] == 0
+
+
+def t_a12_two_ticks_rejected():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    c = _addabs(CAND, "c", [700], 0.2)                      # two ticks -> beyond the bound
+    raises(lambda: OC.candle_compare(CFG, _ours(), c, um, "BTC_perpetual@" + DAY), "CANDLE PRICE")
+
+
+def t_a12_tick_requires_exact_volume():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    c = _bump(CAND, ["vol", "volCcy", "volCcyQuote"], [700], 1.0000001)  # rel 1e-7, undisclosed
+    c = _addabs(c, "c", [700], 0.1)
+    raises(lambda: OC.candle_compare(CFG, _ours(), c, um, "BTC_perpetual@" + DAY), "CANDLE PRICE")
+
+
+def t_a12_tick_cell_cap_rejected():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    c = CAND.copy()
+    for p in (700, 701, 702, 703, 704):                     # 5 cells > per-day cap 4
+        c = _addabs(c, "c", [p], 0.1)
+    raises(lambda: OC.candle_compare(CFG, _ours(), c, um, "BTC_perpetual@" + DAY), "CANDLE PRICE")
+
+
 def main():
     print("OFFLINE OKX TESTS (no network)")
     for name, fn in sorted(globals().items()):

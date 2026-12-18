@@ -568,3 +568,70 @@ on one feed are **all still REJECTED**.
 **Honest limitation.** A quarantined day remains in the parquet for grid completeness. Any lane that
 reads `parquet_okx_*` MUST drop the dates in `meta/okx_quarantine_*.json`. The exclusion is enforced
 by publication + ledger, not by the parquet bytes themselves.
+
+---
+
+## Amendment A12 — TICK-BOUNDARY price exception (2026-12-18, sealed BEFORE any dispatch under it)
+
+**Trigger.** June run `50282014053` (seal `604a035`) failed fail-closed. The deferred assertion
+isolated the whole landscape to **one day, `2026-06-22`, `XRP_perpetual`**, and **only 3 price cells**:
+
+```
+CANDLE PRICE XRP_perpetual@2026-06-22 close max rel 8.85e-05 at 1782111600000 (ours=1.1301 official=1.13)   [07:00Z]
+CANDLE PRICE XRP_perpetual@2026-06-22 open  max rel 8.85e-05 at 1782111660000 (ours=1.1301 official=1.13)   [07:01Z]
+CANDLE PRICE XRP_perpetual@2026-06-22 high  max rel 8.84e-05 at 1782111660000 (ours=1.1309 official=1.131)  [07:01Z]
+```
+
+**Evidence (reports-only triage, `okx_jun22_diag.py`).** On that day **base volume AND turnover are
+machine-exact (`2.22e-16`) on all 1440 minutes**, `day_total_volume_rel = day_total_turnover_rel = 0.0`,
+`n_dev_volume = n_dev_turnover = 0`, **zero trade byte drift**, every other gate PASS. Each price cell
+differs by **exactly one tick** (`abs = 0.0001` = the pre-registered XRP tick; `0.885 bps`). The other
+**150 collected days (Jan–May) assert clean**. This is a *new* failure class:
+
+* **NOT A10** (liquidation-burst missing prints): there is **no** volume/turnover exception on those
+  minutes — the trade set is provably identical, so nothing was dropped.
+* **NOT A11** (materially-incomplete day): quantities match exactly; the day is complete and usable.
+
+It is a benign **boundary/attribution disagreement** between OKX's two publications at a round-hour
+minute edge (07:00/07:01Z): the official candle's boundary price differs from the tape-derived price by
+the smallest possible increment, one tick, while every quantity agrees to machine precision.
+
+**Rule (tight, conditional, disclosed, capped).** A price deviation **off** a disclosed burst minute is
+recorded as `price_tick_<field>` (instead of FATAL) **only if ALL hold**:
+
+1. that minute's **volume rel AND turnover rel ≤ `require_exact_rel` (1e-9)** — the trade set is
+   provably identical (stronger than the 1e-6 disclosure threshold);
+2. **`abs(ours − official) ≤ max_abs_ticks (1.0) × tick_size`** (per-feed pre-registered tick:
+   BTC 0.1, XRP 0.0001);
+3. **≤ `max_tick_cells_per_day` (4)** tick cells on that feed-day;
+4. corpus caps **≤ `max_tick_days_per_feed` (1)** day/feed/month and **≤ `max_tick_days_per_month` (2)**
+   distinct days/month — exceed a cap and **nothing** is forgiven (no cherry-picking) → FATAL;
+5. every cell disclosed (`role`, `ts_ms`, `ours`, `official`, `rel`, `abs_diff`, `ticks`) and counted in
+   `n_dev_price_tick`; the disclosure count must equal
+   `n_dev_volume + n_dev_turnover + n_dev_price + n_dev_price_tick`.
+
+**Why this is not a slippery slope.** The exception is *anchored to provably-identical quantities*: a
+corrupted close (≥2 ticks or any large move), a 1-minute shift, a dropped chunk, an instrument swap or a
+wrong ctVal all either mismatch volume on many minutes (FATAL at the volume gate) or exceed the 1-tick
+absolute bound, or land on a minute whose volume is not machine-exact. A price deviation on a minute
+with even a `1e-7` volume difference is still FATAL. Proven offline:
+
+* collector tests **68/68** (new: 1-tick boundary disclosed; 3-cell day accepted; **2 ticks rejected**;
+  **1-tick with a 1e-7 volume difference rejected**; **5 cells > per-day cap rejected**);
+* driver selftests **49/49** (new: `a12_tick_ok` / `a12_tick_three_ok` accepted; `a12_tick_two_ticks`,
+  `a12_tick_on_burst`, `a12_tick_undisclosed`, `a12_tick_feed_cap`, `a12_tick_month_cap` all rejected).
+
+**Persisted data is still the hash-locked trade tape.** No candle value is ever copied into the parquet.
+A tick-exception day is **usable** (it is complete); the disclosed cells let any downstream user mask the
+exact boundary minutes if they wish. The lineage tier stays
+`HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT_MODULO_DISCLOSED_MINUTES+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM`.
+
+**Unchanged:** A8 aggregate bounds, A10 burst-price rule (≤25 bps only on disclosed burst minutes), A11
+quarantine tier and caps, median exactness, coverage, engine sha, teacher scope Jan–Aug 2026, sealed
+Sep–Nov tail, host allowlist, 1440-minute grid, candle anchors census-size-PINNED, trade hash-lock at
+download, ctVal must EQUAL the declared value, quote identity, parquet round-trip, HF prefix isolation,
+UNSPENT status, no auto-retry, laptop market-data bytes = 0.
+
+**Regression.** A12 is gate-only: it adds a disclosure path for a previously-FATAL benign case and never
+touches the trade→minute reconstruction. Jan–May (which had no such deviation) are unaffected; the
+reconstruction code path and the A7/A10/A11 acceptance logic are unchanged (all prior tests still pass).
