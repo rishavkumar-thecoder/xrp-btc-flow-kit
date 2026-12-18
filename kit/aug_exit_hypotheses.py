@@ -225,7 +225,7 @@ def summarize_variant(cell,variant,per_day,rows_by_day,baseline_rows):
     return result
 
 
-def run_one_cell(A,panels,days,cfg,cell,variants,lo,n,trade_ledger=None):
+def run_one_cell(A,panels,days,cfg,cell,variants,lo,n):
     cache={d:{} for d in days}
     baseline_trades={}; baseline_rows={}; baseline_metrics={}
     for day in days:
@@ -238,16 +238,6 @@ def run_one_cell(A,panels,days,cfg,cell,variants,lo,n,trade_ledger=None):
         for row in baseline_rows[day]: row["day"]=day
     base_agg=RS.aggregate(baseline_metrics,days,baseline_rows,cfg["rubric"])
     baseflat=[t for day in days for t in baseline_trades[day]]
-    if trade_ledger is not None:
-        for day in days:
-            for row in baseline_rows[day]:
-                rec=dict(config_id=cell["id"]+"__BASE_ENGINE",row_role="r4_baseline",
-                         base_cell=cell["id"],exit_family="frozen_engine",exit_variant="BASE_ENGINE",
-                         windows="_".join(str(x) for x in cell["windows"]),k=int(cell["k"]),
-                         theta=float(cell["th"]),side_mode="both",stop_mode="static_06",
-                         buffer_bps=None,**row)
-                rec["base_trade_id"]="%s|%s|%s|%s|%s"%(cell["id"],day,row["sig"],row["entry"],row["side"])
-                trade_ledger.append(rec)
     atr_by_day={day:true_range_and_atr20(panels[day])[1] for day in days}
     baseline=dict(cell=cell["id"],rank=cell["rank"],trades=base_agg["trades"],
        gross_total=base_agg["gross_total"],zero_fee_pnl_bps=base_agg["gross_total"],
@@ -274,25 +264,6 @@ def run_one_cell(A,panels,days,cfg,cell,variants,lo,n,trade_ledger=None):
             rows=RS.trade_rows(newtr,d)
             for row in rows: row["day"]=day
             rows_by_day[day]=rows
-            if trade_ledger is not None:
-                config_id=cell["id"]+"__"+v["id"]
-                for ix,row in enumerate(rows):
-                    base=baseline_trades[day][ix]
-                    enriched=dict(config_id=config_id,row_role="r4",base_cell=cell["id"],
-                                  exit_family=v["family"],exit_variant=v["id"],
-                                  windows="_".join(str(x) for x in cell["windows"]),
-                                  k=int(cell["k"]),theta=float(cell["th"]),side_mode="both",
-                                  stop_mode="static_06",buffer_bps=None,
-                                  baseline_gross=float(base["gross"]),
-                                  baseline_reason=base["reason"],baseline_exit=int(base["exit"]),
-                                  baseline_hold=int(base["hold"]),
-                                  dynamic_exit=bool(newtr[ix].get("dynamic_exit",False)),
-                                  dynamic_stop=bool(newtr[ix].get("dynamic_stop",False)),
-                                  stall_exit=bool(newtr[ix].get("stall_exit",False)),
-                                  **row)
-                    enriched["base_trade_id"]="%s|%s|%s|%s|%s"%(cell["id"],day,row["sig"],row["entry"],row["side"])
-                    enriched["gross_delta_vs_base"]=round(float(row["gross"])-float(base["gross"]),3)
-                    trade_ledger.append(enriched)
         out.append(summarize_variant(cell,v,per_day,rows_by_day,baseline_rows))
     return baseline,out
 
