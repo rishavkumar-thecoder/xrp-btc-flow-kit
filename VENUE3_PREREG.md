@@ -205,6 +205,60 @@ XRP perp 100.0). The candidate list is retained only as a diagnostic; any other 
 run and would require a new amendment. Two new tests: the exact XRP-perp evidence, and refusal of an
 undeclared multiplier (`10.0`, which is in the diagnostic list but not declared).
 
+### A5 — Trade archives are not byte-stable: pin the candle anchor, hash-lock the trades (run `50251365956`)
+
+Probe#5 (sealed `f14da44`) failed fail-closed at G6d:
+`BTC-USDT-SWAP-trades-2026-01-05.zip: got 17434509, pre-registered 17542828` (−108,319 B, −0.62%).
+All four other fetched sources — including both BTC-perp **candle** files — matched the census exactly.
+
+Four independent observations (laptop HEADs are metadata-only, **0 body bytes**, `okx_size_recheck.json`):
+
+| Observation | BTC-perp trades 2026-01-05 | Notes |
+|---|---|---|
+| HEAD census (sealed) | 17,542,828 | `okx_expected_sizes.json` |
+| Probe#4 runner (~07:39Z) | 17,542,828 | passed G6d, reached G6b |
+| Probe#5 runner (~07:50Z) | **17,434,509** | the failure |
+| Fresh laptop HEAD (post-failure) | 17,542,828 | `Last-Modified: Tue, 22 Sep 2026 04:47:41 GMT` |
+
+All 12 probe-day URLs now match the census exactly. **All trade files** share
+`Last-Modified = 22 Sep 2026` (a one-time batch regeneration, stable at origin since);
+**all candle files** carry `Last-Modified` equal to their original Jan-2026 publication
+dates and matched the census in every observation. The origin did not change between
+probe#4 and probe#5 — the variance is at the CDN edge (a different cached
+generation/representation) or a truncated transfer that looked like EOF. Cross-time
+byte-size equality is therefore **not a property OKX guarantees for trade archives**,
+while the candle publication is empirically immutable.
+
+Redesign (disclosed relaxation on trades, strictly tighter evidence everywhere else):
+
+1. **Candle files = pinned verification anchor.** `fetch(pin=True)` keeps the exact
+   census-size equality. Any anchor drift STOPs fail-closed (re-census + amendment,
+   never silent tolerance). Every candle file — including the boundary file and all
+   non-first days — is now recorded in `sources` with sha256 (previously only the
+   first day per feed was recorded: an evidence gap, now closed).
+2. **Trade files = hash-lock at download.** `fetch(pin=False)` asserts the response's
+   own `Content-Length` equals the received byte count (truncation becomes a retryable
+   error inside `download()`, then fail-closed), runs a full zip CRC (`testzip`), and
+   records sha256. Census size is retained as a **disclosed diagnostic**
+   (`expected_bytes`, `size_drift_bytes`, `size_drift_rel`); drift is labelled
+   `DRIFT_DISCLOSED`, never fatal by itself.
+3. **Semantic identity is unchanged and remains the real proof:** G6a compares the
+   trade reconstruction against the pinned official candles on all 1440 minutes
+   (OHLC rel ≤ 1e-9, volumes/turnover rel ≤ 1e-6). Whichever trade generation arrives
+   must reproduce the anchor exactly; recompression is accepted, any content change
+   is caught. G6b (declared ctVal) and G6c (quote identity) unchanged.
+4. Gate key renamed `G6d_size_prereg` → `G6d_anchor_hashlock`; source count becomes
+   `8×(N+1)` per run. Lineage tier:
+   `HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT+CANDLE_ANCHOR_SIZE_PIN+CROSSVENUE_SIDE_CONFIRM`.
+5. Driver verifier + selftests updated in the same seal: candle drift rejected, trade
+   drift **with full hash-lock evidence accepted**, missing sha256 / Content-Length
+   mismatch / CRC failure all rejected. Offline: pinned-mismatch STOP, disclosed-drift
+   accept, truncation STOP, chopped-zip STOP.
+
+**Honest limitation:** if OKX ever regenerates *both* trades and candles consistently,
+no downloader-side check can detect it — the same limit as the BY4 tier, still below
+Binance Vision `LINEAGE_EXACT`.
+
 
 
 

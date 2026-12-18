@@ -341,11 +341,49 @@ def t_hosts():
 
 
 def t_size_gate():
+    """A5: candle anchors census-pinned EXACT; trades hash-locked with disclosed drift."""
     orig = OC.download
+    dest = os.path.join(TMP, "fetch_gate.zip")
+    n = os.path.getsize(CZIP)
+
+    def fake(url, d, cfg, nbytes=None, cl=None):
+        shutil.copyfile(CZIP, d)
+        return dict(url=url, bytes=n if nbytes is None else nbytes, sha256="x",
+                    content_length=cl, http_status=200)
+
     try:
-        OC.download = lambda url, dest, cfg: dict(url=url, bytes=100, sha256="x")
-        assert OC.fetch("https://static.okx.com/a.zip", "d", CFG, expect=100)["size_prereg"] == "MATCH"
-        raises(lambda: OC.fetch("https://static.okx.com/a.zip", "d", CFG, expect=101), "G6d SIZE MISMATCH")
+        OC.download = lambda u, d, c: fake(u, d, c, cl=n)
+        st = OC.fetch("https://static.okx.com/a.zip", dest, CFG, expect=n, pin=True)
+        assert st["size_prereg"] == "MATCH" and st["zip_crc_ok"]
+        raises(lambda: OC.fetch("https://static.okx.com/a.zip", dest, CFG, expect=n + 1, pin=True),
+               "G6d ANCHOR SIZE MISMATCH")
+        # trade drift: same bytes, census says n+5 -> DISCLOSED, never silent, never fatal
+        st = OC.fetch("https://static.okx.com/a.zip", dest, CFG, expect=n + 5, pin=False)
+        assert st["size_prereg"] == "DRIFT_DISCLOSED" and st["size_drift_bytes"] == -5
+        assert st["zip_crc_ok"] and st["expected_bytes"] == n + 5
+        # truncation: fewer bytes than the response's own Content-Length -> STOP
+        OC.download = lambda u, d, c: fake(u, d, c, nbytes=n - 1, cl=n)
+        raises(lambda: OC.fetch("https://static.okx.com/a.zip", dest, CFG, expect=n, pin=False),
+               "G6d LENGTH MISMATCH")
+    finally:
+        OC.download = orig
+
+
+def t_zip_integrity():
+    """A5: a corrupt/truncated zip must STOP even when sizes are self-consistent."""
+    orig = OC.download
+    dest = os.path.join(TMP, "fetch_bad.zip")
+    raw = open(CZIP, "rb").read()[:-20]   # chop the central directory
+
+    def fake(url, d, cfg):
+        with open(d, "wb") as fh:
+            fh.write(raw)
+        return dict(url=url, bytes=len(raw), sha256="x", content_length=len(raw), http_status=200)
+
+    try:
+        OC.download = fake
+        raises(lambda: OC.fetch("https://static.okx.com/a.zip", dest, CFG, expect=len(raw), pin=False),
+               "G6d ZIP INTEGRITY")
     finally:
         OC.download = orig
 

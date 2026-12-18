@@ -97,7 +97,11 @@ def utc_day_slice(cand_all, day):
 
 
 def download(url, dest, cfg):
-    """Stream to disk, sha256 while downloading. Bounded transient retries (data fetch only)."""
+    """Stream to disk, sha256 while downloading. Bounded transient retries (data fetch only).
+
+    A5: the response's own Content-Length is captured and enforced. A short read
+    (premature EOF / truncation) is a RETRYABLE error, never a silent accept.
+    """
     SG.assert_host(url, cfg)
     last = None
     for attempt in range(int(cfg.get("download_retries", 3))):
@@ -105,6 +109,8 @@ def download(url, dest, cfg):
             req = urllib.request.Request(url, headers={"User-Agent": "ox4-collect/1.0"})
             h = hashlib.sha256(); n = 0
             with opener(cfg).open(req, timeout=900) as r, open(dest, "wb") as f:
+                cl = r.headers.get("Content-Length")
+                status = getattr(r, "status", None) or r.getcode()
                 while True:
                     b = r.read(1 << 20)
                     if not b:
@@ -112,21 +118,55 @@ def download(url, dest, cfg):
                     h.update(b); f.write(b); n += len(b)
             if n == 0:
                 raise RuntimeError("empty download " + url)
-            return dict(url=url, bytes=n, sha256=h.hexdigest())
+            cl = int(cl) if cl is not None else None
+            if cl is not None and n != cl:
+                raise RuntimeError("G6d LENGTH: got %d, Content-Length %d (%s)" % (n, cl, url))
+            return dict(url=url, bytes=n, sha256=h.hexdigest(), content_length=cl, http_status=status)
         except Exception as e:
             last = e
             time.sleep(5 * (attempt + 1))
     raise RuntimeError("DOWNLOAD FAILED %s: %s" % (url, last))
 
 
-def fetch(url, dest, cfg, expect=None):
-    """download + G6d: byte count must equal the pre-registered HEAD census size."""
+def fetch(url, dest, cfg, expect=None, pin=True):
+    """download + integrity (A5, probe#5 run 50251365956).
+
+    OKX trade archives are not byte-stable across CDN edges/time: the origin
+    Last-Modified was unchanged while a runner received a different byte count than
+    both the sealed census and a fresh HEAD. Therefore:
+      pin=True  (CANDLE anchor files): byte size must equal the sealed HEAD census
+                exactly. Candles are the verification anchor and empirically immutable
+                (Last-Modified == original publication date, stable in every observation).
+                Any drift STOPs fail-closed.
+      pin=False (TRADE files): no cross-time size assertion. Integrity comes from
+                Content-Length self-consistency + full zip CRC + sha256 hash-lock;
+                SEMANTIC identity from G6a (reconstruction == pinned official candles,
+                every minute). Census size is retained as a DISCLOSED diagnostic.
+    """
     st = download(url, dest, cfg)
+    cl = st.get("content_length")
+    if cl is not None and int(st["bytes"]) != int(cl):
+        raise RuntimeError("G6d LENGTH MISMATCH %s: got %d, Content-Length %d" % (url, st["bytes"], int(cl)))
+    try:
+        with zipfile.ZipFile(dest) as z:
+            bad = z.testzip()
+        if bad is not None:
+            raise RuntimeError("CRC failed for member %s" % bad)
+    except RuntimeError:
+        raise
+    except Exception as e:
+        raise RuntimeError("G6d ZIP INTEGRITY %s: %s" % (url, e))
+    st["zip_crc_ok"] = True
     if expect is not None:
-        if int(st["bytes"]) != int(expect):
-            raise RuntimeError("G6d SIZE MISMATCH %s: got %d, pre-registered %d" % (url, st["bytes"], int(expect)))
-        st["size_prereg"] = "MATCH"
         st["expected_bytes"] = int(expect)
+        if int(st["bytes"]) == int(expect):
+            st["size_prereg"] = "MATCH"
+        elif pin:
+            raise RuntimeError("G6d ANCHOR SIZE MISMATCH %s: got %d, pre-registered %d" % (url, st["bytes"], int(expect)))
+        else:
+            st["size_prereg"] = "DRIFT_DISCLOSED"
+            st["size_drift_bytes"] = int(st["bytes"]) - int(expect)
+            st["size_drift_rel"] = (int(st["bytes"]) - int(expect)) / float(expect)
     return st
 
 
@@ -807,15 +847,17 @@ def run(root, month=None, probe=None, cfg=None):
                 ymd = pd_.replace("-", "")
                 curl = cfg["candles_url"].format(ymd=ymd, inst=f["inst"], day=pd_)
                 cdest = os.path.join(raw, os.path.basename(curl))
-                cst = fetch(curl, cdest, cfg, expect=size_for(sizes, boundary, fk, "candlesticks", pd_))
+                cst = fetch(curl, cdest, cfg, expect=size_for(sizes, boundary, fk, "candlesticks", pd_), pin=True)
                 cstats = {}
                 rep["last_attempt"] = dict(feed=fk, pub="candlesticks", day=pd_, url=curl,
                                            bytes=cst["bytes"], sha256=cst["sha256"], stats=cstats)
                 cframes.append(read_candles(cdest, pd_, cstats))
                 os.remove(cdest)
+                # A5: EVERY candle anchor file is hash-locked in the report (lean for non-first days).
                 if pd_ == pub_days[0]:
-                    cst.update(cstats); cst.update(feed=fk, pub="candlesticks", day=pd_)
-                    rep["sources"].append(cst)
+                    cst.update(cstats)
+                cst.update(feed=fk, pub="candlesticks", day=pd_)
+                rep["sources"].append(cst)
             cand_all = pd.concat(cframes).sort_index()
             if cand_all.index.has_duplicates:
                 raise RuntimeError("CANDLE STITCH %s: overlapping publication files" % fk)
@@ -825,7 +867,7 @@ def run(root, month=None, probe=None, cfg=None):
                 ymd = pd_.replace("-", "")
                 turl = cfg["trades_url"].format(ymd=ymd, inst=f["inst"], day=pd_)
                 tdest = os.path.join(raw, os.path.basename(turl))
-                tst = fetch(turl, tdest, cfg, expect=size_for(sizes, boundary, fk, "trades", pd_))
+                tst = fetch(turl, tdest, cfg, expect=size_for(sizes, boundary, fk, "trades", pd_), pin=False)
                 st = {"feed": fk, "day": pd_}
                 rep["last_attempt"] = dict(feed=fk, pub="trades", day=pd_, url=turl,
                                            bytes=tst["bytes"], sha256=tst["sha256"], stats=st)
@@ -856,8 +898,12 @@ def run(root, month=None, probe=None, cfg=None):
         rep["gates"]["G4_schema"] = "PASS"
         rep["gates"]["G6b_units"] = "PASS (ctVal identified from official candles, asserted every day)"
         rep["gates"]["G6c_quote_identity"] = "PASS (quote column ratio == ctVal, rel<=1e-6)"
-        rep["gates"]["G6d_size_prereg"] = "PASS (%d files match the sealed HEAD census)" % (
-            len([s for s in rep["sources"] if s.get("size_prereg") == "MATCH"]) + 0)
+        n_anchor = len([s for s in rep["sources"] if s.get("pub") == "candlesticks"])
+        n_trade = len([s for s in rep["sources"] if s.get("pub") != "candlesticks"])
+        n_drift = len([s for s in rep["sources"] if s.get("size_prereg") == "DRIFT_DISCLOSED"])
+        rep["gates"]["G6d_anchor_hashlock"] = (
+            "PASS (%d candle anchors census-pinned EXACT; %d trade files hash-locked at download "
+            "(Content-Length + zip CRC + sha256); %d trade size drifts disclosed)" % (n_anchor, n_trade, n_drift))
         # ---- G4b: independent taker-side confirmation (CHECKSUM-verified Vision) ----
         refs, vinfo = {}, {}
         for asset in ("BTC", "XRP"):
