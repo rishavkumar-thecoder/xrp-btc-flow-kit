@@ -155,7 +155,7 @@ def summarize(cell,v,per_day,rows_by_day,base_rows):
     wins_net13=sum(1 for t in rows_by_day[d] if t["gross"]-FEE13>0),stops=per_day[d]["stops"],
     partial_trades=sum(t.get("partial_taken",False) for t in flat if t.get("day")==d)) for d in days])
 
-def run_cell(A,panels,days,cfg,cell,variants,lo,n):
+def run_cell(A,panels,days,cfg,cell,variants,lo,n,trade_ledger=None):
  cache={d:{} for d in days}; base_trades={}; base_metrics={}; base_rows={}
  for day in days:
   d=panels[day]
@@ -189,6 +189,24 @@ def run_cell(A,panels,days,cfg,cell,variants,lo,n):
     row["partial_taken"]=newtr[ix].get("partial_taken",False)
     row["partial_fraction"]=newtr[ix].get("partial_fraction",0.0)
    rows_by_day[day]=rows
+   if trade_ledger is not None:
+    config_id=cell["id"]+"__"+v["id"]
+    for ix,row in enumerate(rows):
+     base=base_trades[day][ix]
+     enriched=dict(config_id=config_id,row_role="r5",base_cell=cell["id"],
+                   exit_family=v["family"],exit_variant=v["id"],
+                   windows="_".join(str(x) for x in cell["windows"]),
+                   k=int(cell["k"]),theta=float(cell["th"]),side_mode="both",
+                   stop_mode="static_06",buffer_bps=None,
+                   baseline_gross=float(base["gross"]),baseline_reason=base["reason"],
+                   baseline_exit=int(base["exit"]),baseline_hold=int(base["hold"]),
+                   dynamic_exit=bool(newtr[ix].get("dynamic_exit",False)),
+                   dynamic_exit_reason=newtr[ix].get("dynamic_exit_reason"),
+                   exit_reason=newtr[ix].get("exit_reason",newtr[ix].get("reason")),
+                   **row)
+     enriched["base_trade_id"]="%s|%s|%s|%s|%s"%(cell["id"],day,row["sig"],row["entry"],row["side"])
+     enriched["gross_delta_vs_base"]=round(float(row["gross"])-float(base["gross"]),3)
+     trade_ledger.append(enriched)
   out.append(summarize(cell,v,per_day,rows_by_day,base_rows))
  return baseline,out
 
