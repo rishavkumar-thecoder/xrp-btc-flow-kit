@@ -113,17 +113,37 @@ def resolve_paths(files):
     return paths
 
 
+def _hf_retry(fn, *a, **kw):
+    """A2: bounded retry (5 attempts; 20/40/80/160 s backoff) for TRANSIENT HF transport
+    errors only (429 / 5xx / connection resets). 401/403/404 and any other error re-raise
+    immediately. Transport-only: no data semantics change; missing files still fail closed."""
+    delays = (20, 40, 80, 160)
+    for i in range(5):
+        try:
+            return fn(*a, **kw)
+        except Exception as e:
+            code = getattr(getattr(e, "response", None), "status_code", None)
+            s = str(e)
+            transient = code in (429, 500, 502, 503, 504) or any(
+                t in s for t in ("429", "Too Many Requests", "500 Server Error", "502 Server Error",
+                                 "503 Server Error", "504 Server Error", "ConnectionError",
+                                 "ReadTimeout", "ConnectTimeout", "RemoteDisconnected", "Connection reset"))
+            if not transient or i == 4:
+                raise
+            time.sleep(delays[i])
+
+
 def resolve_hf(repo, token):
     from huggingface_hub import HfApi, hf_hub_download
     api = HfApi(token=token)
-    files = set(api.list_repo_files(repo_id=repo, repo_type="dataset"))
+    files = set(_hf_retry(api.list_repo_files, repo_id=repo, repo_type="dataset"))
     paths = resolve_paths(files)
     excl = {"okx": set(OKX_EXCL), "htx": set(HTX_EXCL)}
     for v, ms in (("okx", ["2026-02", "2026-03"]), ("htx", ["2026-04", "2026-05"])):
         for m in ms:
             fn = "meta/%s_quarantine_%s.json" % (v, m)
             if fn in files:
-                lp = hf_hub_download(repo_id=repo, repo_type="dataset", filename=fn, token=token)
+                lp = _hf_retry(hf_hub_download, repo_id=repo, repo_type="dataset", filename=fn, token=token)
                 excl[v] |= _extract_excluded(json.load(open(lp, encoding="utf-8")))
     return paths, excl, hf_hub_download
 
@@ -292,7 +312,7 @@ def build_panels_for_days(days, venues, paths, hf_download, token, repo):
             key = (v, m)
             if key not in paths:
                 raise RuntimeError("NO HF PARQUET for %s %s (fail-closed)" % (v, m))
-            lp = hf_download(repo_id=repo, repo_type="dataset", filename=paths[key], token=token)
+            lp = _hf_retry(hf_download, repo_id=repo, repo_type="dataset", filename=paths[key], token=token)
             vdata[v] = load_month(lp, sorted(ms_set))
         for d in dl:
             panels[d] = build_panel(d, vdata, venues)

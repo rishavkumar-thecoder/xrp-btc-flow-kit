@@ -100,3 +100,22 @@ ambiguous-both, full-only, missing-month, duplicate-parquet all REJECT). Equiv +
 under the NEW seal before any full dispatch (old-seal PASSes archived in `sweep6_status_pre_a1.json`,
 not reused). Failed run `50343444264` archived, never retried. Driver hardened (laptop-side only):
 a failed run is now recorded FAIL before artifact fetch, so the state always reflects the verdict.
+
+---
+## Amendment A2 (2026-12-19) — bounded retry for TRANSIENT HF transport errors only
+
+**Trigger:** A1 probe run `50345698764` failed before any data was read:
+`429 Too Many Requests` on `GET /api/datasets/.../tree/main` (job log `sweep6_probe_a1_joblog.txt`).
+HF rate-limited the repo listing — the parallel lane downloads from the same dataset concurrently.
+The A1 resolver logic never executed; zero spend. The A1 equiv run `50345321550` PASSED
+(53 anchors EXACT, loop==frozen) 53 s earlier, proving the seal itself is sound.
+
+**Change (transport-only, disclosed):** `_hf_retry` wraps the three HF call sites (repo listing,
+quarantine sidecars, monthly parquet downloads): 5 attempts, 20/40/80/160 s backoff, retry ONLY on
+429/5xx/connection errors. 401/403/404 and every other error re-raise immediately — a missing file
+still fails closed. No change to mask, pooling, engine, grid, fees, selector, or any data semantics.
+
+**Verification:** 28/28 offline tests (4 new T8: 429-retry-succeeds with exact backoff sequence,
+404-no-retry, bounded-5-attempts, first-try-no-sleep). Equiv + probe re-run under the NEW seal
+before any full dispatch; the A1 probe FAIL is archived (`sweep6_status_pre_a2.json`), never
+retried as a verdict. Driver unchanged (fail-closed, no auto-retry at the orchestration layer).

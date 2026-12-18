@@ -147,6 +147,45 @@ def main():
     ok("T7_duplicate_parquet_raises",
        raises(lambda: S6.resolve_paths(synth_files() | {"parquet_htx_2026-08_partial/extra.parquet"})))
 
+    # T8 A2 transient-transport retry (offline; sleeps monkeypatched, zero network)
+    class FakeHTTP(Exception):
+        def __init__(self, code):
+            super().__init__("HTTP %d" % code)
+            self.response = type("R", (), {"status_code": code})()
+
+    slept = []
+    real_sleep = S6.time.sleep
+    S6.time.sleep = lambda s: slept.append(s)
+    try:
+        calls = {"n": 0}
+        def flaky():
+            calls["n"] += 1
+            if calls["n"] < 3:
+                raise FakeHTTP(429)
+            return "ok"
+        ok("T8_429_retry_succeeds", S6._hf_retry(flaky) == "ok" and calls["n"] == 3 and slept == [20, 40])
+        n404 = {"n": 0}
+        def missing():
+            n404["n"] += 1
+            raise FakeHTTP(404)
+        try:
+            S6._hf_retry(missing)
+            ok("T8_404_no_retry", False)
+        except FakeHTTP:
+            ok("T8_404_no_retry", n404["n"] == 1)
+        nalways = {"n": 0}
+        def always429():
+            nalways["n"] += 1
+            raise FakeHTTP(429)
+        try:
+            S6._hf_retry(always429)
+            ok("T8_bounded_5_attempts", False)
+        except FakeHTTP:
+            ok("T8_bounded_5_attempts", nalways["n"] == 5)
+        ok("T8_first_try_no_sleep", S6._hf_retry(lambda: 7) == 7)
+    finally:
+        S6.time.sleep = real_sleep
+
     print("ALL %d TESTS PASS" % len(PASS))
     for t in PASS:
         print("  " + t)
