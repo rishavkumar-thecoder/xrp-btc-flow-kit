@@ -4,10 +4,10 @@ on:
   workflow_dispatch:
     inputs:
       mode:
-        description: "equiv = reproduce original Binance August anchors | probe = one day | full = all Jan-Aug"
+        description: "equiv = reproduce Aug anchors | probe = one day summary | tradeprobe = one-day ledger test | full = summaries | audit = full trade ledger"
         required: true
         type: choice
-        options: [equiv, probe, full]
+        options: [equiv, probe, tradeprobe, full, audit]
       panel:
         description: "pool = available-source sum of all six venues | bn4 = paired Binance-only control"
         required: false
@@ -54,10 +54,17 @@ jobs:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_DATASET_REPO: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
         run: |
-          python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
-            --mode "${{ inputs.mode }}" --panel "${{ inputs.panel }}" \
-            --day "${{ inputs.day }}" \
-            --out "out_big_extra6/big_extra_sixvenue_${{ inputs.mode }}_${{ inputs.panel }}.json"
+          if [ "${{ inputs.mode }}" = "audit" ] || [ "${{ inputs.mode }}" = "tradeprobe" ]; then
+            python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
+              --mode audit --panel "${{ inputs.panel }}" --day "${{ inputs.day }}" \
+              --out "out_big_extra6/big_extra_sixvenue_audit_${{ inputs.panel }}.json" \
+              --trades-out "out_big_extra6/trade_ledger_${{ inputs.panel }}.parquet"
+          else
+            python kit/big_extra_sixvenue.py --engine engine/analyze_locked.py \
+              --mode "${{ inputs.mode }}" --panel "${{ inputs.panel }}" \
+              --day "${{ inputs.day }}" \
+              --out "out_big_extra6/big_extra_sixvenue_${{ inputs.mode }}_${{ inputs.panel }}.json"
+          fi
       - name: Upload results
         if: always()
         uses: actions/upload-artifact@v4
