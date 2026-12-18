@@ -367,14 +367,16 @@ def pack_exit_variant_available(rid, result, kind):
     return BE.pack_exit_variant(rid, safe, kind)
 
 
-def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None):
+def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=None, trade_ledger=None):
     started = time.time()
-    rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n)
+    rows, eq = BE.axis_and_tighten(A, panels, days, cfg, ng, big_grid, lo, n,
+                                   trade_ledger=trade_ledger)
     if len(rows) != 44:
         raise RuntimeError("expected 44 audit-axis + stop-tightening rows, got %d" % len(rows))
 
     for i, cell in enumerate(rg4["cells"], 1):
-        baseline, variants = R4.run_one_cell(A, panels, days, cfg, cell, rg4["variants"], lo, n)
+        baseline, variants = R4.run_one_cell(A, panels, days, cfg, cell, rg4["variants"], lo, n,
+                                                trade_ledger=trade_ledger)
         if fixtures is not None:
             anchor = rg4["baseline_anchors"][cell["id"]]
             diff = {k: (baseline.get(k), v) for k, v in anchor.items() if baseline.get(k) != v}
@@ -387,7 +389,8 @@ def compute_306(A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n, fixtures=No
             print("R4 cells %d/20 complete" % i, flush=True)
 
     for i, cell in enumerate(rg5["cells"], 1):
-        baseline, variants = R5.run_cell(A, panels, days, cfg, cell, rg5["variants"], lo, n)
+        baseline, variants = R5.run_cell(A, panels, days, cfg, cell, rg5["variants"], lo, n,
+                                            trade_ledger=trade_ledger)
         if fixtures is not None:
             anchor = rg5["baseline_anchors"][cell["id"]]
             diff = {k: (baseline.get(k), v) for k, v in anchor.items() if baseline.get(k) != v}
@@ -480,13 +483,131 @@ def fixture_check(rows, fixtures):
             BE.check_aug_row(rid, row, fixtures, "r5")
 
 
+def enrich_trade_ledger(A, panels, ledger):
+    """Attach strictly pre-entry four-feed rates and price context to each simulated trade."""
+    import pandas as pd
+    feed_names = ("btc_spot", "btc_perpetual", "xrp_spot", "xrp_perpetual")
+    rate_cache = {}
+    enriched = []
+    for row in ledger:
+        day = row["day"]
+        d = panels[day]
+        sig = int(row["sig"])
+        entry = int(row["entry"])
+        exit_i = int(row["exit"])
+        side = 1 if row["side"] == "LONG" else -1
+        windows = tuple(int(x) for x in str(row["windows"]).split("_") if x)
+        k = int(row["k"])
+        theta_pp = float(row["theta"]) * 100.0
+        rates_all = []
+        for w in windows:
+            key = (day, w, k)
+            if key not in rate_cache:
+                ratio = A.ratio(d["cb"], d["cs"], w)
+                rate_cache[key] = A.lagdiff(ratio, k)
+            rr = np.asarray(rate_cache[key][sig], dtype="float64")
+            signed = side * rr
+            rates_all.extend(signed.tolist())
+            for fi, fname in enumerate(feed_names):
+                row["rate_%s_w%d_pp" % (fname, w)] = float(rr[fi] * 100.0)
+                row["directional_rate_%s_w%d_pp" % (fname, w)] = float(signed[fi] * 100.0)
+            row["window_%d_min_directional_rate_pp" % w] = float(np.nanmin(signed) * 100.0)
+            row["window_%d_mean_directional_rate_pp" % w] = float(np.nanmean(signed) * 100.0)
+
+        signed_all = np.asarray(rates_all, dtype="float64")
+        row["signal_min_directional_rate_pp"] = float(np.nanmin(signed_all) * 100.0)
+        row["signal_mean_directional_rate_pp"] = float(np.nanmean(signed_all) * 100.0)
+        row["signal_max_directional_rate_pp"] = float(np.nanmax(signed_all) * 100.0)
+        row["signal_rate_dispersion_pp"] = float((np.nanmax(signed_all) - np.nanmin(signed_all)) * 100.0)
+        row["signal_min_margin_over_threshold_pp"] = row["signal_min_directional_rate_pp"] - theta_pp
+        row["signal_mean_margin_over_threshold_pp"] = row["signal_mean_directional_rate_pp"] - theta_pp
+        row["weakest_feed_window"] = None
+        weakest = None
+        weakest_key = None
+        for w in windows:
+            for fi, fname in enumerate(feed_names):
+                val = float(row["directional_rate_%s_w%d_pp" % (fname, w)])
+                if weakest is None or val < weakest:
+                    weakest, weakest_key = val, "%s_w%d" % (fname, w)
+        row["weakest_feed_window"] = weakest_key
+
+        # Contributor counts are feed-specific; missing venues are never fabricated.
+        counts = d.get("source_count_by_feed", {})
+        for fname, key_name in zip(feed_names, ("BTC_spot", "BTC_perpetual", "XRP_spot", "XRP_perpetual")):
+            row["contributors_%s" % fname] = int(counts.get(key_name, 0))
+
+        # All price context is measured using candles completed no later than the signal bar.
+        C, H, L = d["C"], d["H"], d["L"]
+        for h in (5, 15, 30, 60):
+            row["xrp_perp_return_%dm_before_entry_bps" % h] = (
+                float((C[sig] / C[sig-h] - 1.0) * 10000.0) if sig >= h and C[sig-h] > 0 else np.nan
+            )
+            left = max(0, sig - h + 1)
+            row["xrp_perp_range_%dm_before_entry_bps" % h] = (
+                float((np.max(H[left:sig+1]) - np.min(L[left:sig+1])) / C[sig] * 10000.0)
+                if sig >= 0 and C[sig] > 0 else np.nan
+            )
+        left = max(1, sig - 19)
+        if sig >= left:
+            prev = C[left-1:sig]
+            hh = H[left:sig+1]
+            ll = L[left:sig+1]
+            tr = np.maximum(hh-ll, np.maximum(np.abs(hh-prev), np.abs(ll-prev)))
+            row["xrp_perp_atr20_bps_before_entry"] = float(np.mean(tr) / C[sig] * 10000.0)
+        else:
+            row["xrp_perp_atr20_bps_before_entry"] = np.nan
+
+        row["utc_hour"] = int(datetime.datetime.fromtimestamp(
+            int(d["mins"][entry]) / 1000.0, tz=datetime.timezone.utc).hour)
+        row["minute_of_day_utc"] = int(entry)
+        row["signal_to_entry_minutes"] = int(entry - sig)
+        row["net13_bps"] = float(row["gross"]) - 2.6
+        row["net50_bps"] = float(row["gross"]) - 10.0
+        row["win_net13"] = bool(row["net13_bps"] > 0)
+        row["win_net50"] = bool(row["net50_bps"] > 0)
+
+        # Excursions use completed pre-exit bars only. The exit candle is excluded because
+        # OHLC cannot establish intrabar ordering around a stop/market exit.
+        ep = float(row["ep"])
+        if ep > 0 and exit_i > entry:
+            hs = np.asarray(H[entry:exit_i], dtype="float64")
+            ls = np.asarray(L[entry:exit_i], dtype="float64")
+            favorable = side * ((hs if side == 1 else ls) / ep - 1.0) * 10000.0
+            adverse = side * ((ls if side == 1 else hs) / ep - 1.0) * 10000.0
+            if favorable.size:
+                row["mfe_pre_exit_bps"] = float(np.max(favorable))
+                row["mae_pre_exit_bps"] = float(np.min(adverse))
+                row["minutes_to_mfe_pre_exit"] = int(np.argmax(favorable))
+            else:
+                row["mfe_pre_exit_bps"] = 0.0
+                row["mae_pre_exit_bps"] = 0.0
+                row["minutes_to_mfe_pre_exit"] = 0
+        else:
+            row["mfe_pre_exit_bps"] = 0.0
+            row["mae_pre_exit_bps"] = 0.0
+            row["minutes_to_mfe_pre_exit"] = 0
+        row["gross_capture_of_mfe"] = (
+            float(row["gross"]) / float(row["mfe_pre_exit_bps"])
+            if float(row["mfe_pre_exit_bps"]) > 1e-9 else np.nan
+        )
+        enriched.append(row)
+
+    frame = pd.DataFrame(enriched)
+    if frame.empty:
+        raise RuntimeError("trade ledger unexpectedly empty")
+    if frame.duplicated(["config_id", "day", "sig", "entry", "side"]).any():
+        raise RuntimeError("duplicate trade key within a configuration")
+    return frame
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--engine", required=True)
-    ap.add_argument("--mode", required=True, choices=["equiv", "probe", "full"])
+    ap.add_argument("--mode", required=True, choices=["equiv", "probe", "tradeprobe", "full", "audit"])
     ap.add_argument("--panel", default="pool", choices=["pool", "bn4"])
     ap.add_argument("--day", default="2026-01-05")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--trades-out", default=None, help="optional full per-trade Parquet ledger")
     ap.add_argument("--repo", default=os.environ.get("HF_DATASET_REPO", "rishavkumar/xrp-btc-flow"))
     ap.add_argument("--grid", default=os.path.join(HERE, "big_extra_cells.json"))
     ap.add_argument("--fixtures", default=os.path.join(HERE, "big_extra_aug_fixtures.json"))
@@ -507,7 +628,7 @@ def main():
         panel_name = "bn4_equivalence"
         venues = ["binance"]
         use_fixtures = True
-    elif a.mode == "probe":
+    elif a.mode in ("probe", "tradeprobe"):
         if a.day not in days_mask:
             raise RuntimeError("probe day is outside the six-way clean mask")
         days = [a.day]
@@ -544,10 +665,20 @@ def main():
     for day, d in panels.items():
         print("FEED CONTRIBUTORS", day, d["source_count_by_feed"], flush=True)
     started = time.time()
+    A = SG.load_engine(a.engine, cfg)
+    trade_ledger = [] if a.trades_out else None
     rows, eq, compute_s = compute_306(
-        SG.load_engine(a.engine, cfg), panels, days, cfg, big_grid, ng, rg4, rg5, lo, n,
-        fixtures=BE.load_json(a.fixtures) if use_fixtures else None)
+        A, panels, days, cfg, big_grid, ng, rg4, rg5, lo, n,
+        fixtures=BE.load_json(a.fixtures) if use_fixtures else None,
+        trade_ledger=trade_ledger)
     summary = compact_summary(rows, days)
+    if a.trades_out:
+        trade_frame = enrich_trade_ledger(A, panels, trade_ledger)
+        os.makedirs(os.path.dirname(os.path.abspath(a.trades_out)), exist_ok=True)
+        trade_frame.to_parquet(a.trades_out, index=False, compression="zstd")
+        print("WROTE TRADE LEDGER", a.trades_out, "rows", len(trade_frame),
+              "columns", len(trade_frame.columns),
+              "bytes", os.path.getsize(a.trades_out), flush=True)
     meta = dict(
         lane="BIG_EXTRA_R1_SIX_VENUE_306",
         status="DESCRIPTIVE_HISTORICAL_NOT_EVIDENCE",
