@@ -1,0 +1,217 @@
+name: s120-xrpperp-2025
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval2025:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow
+      - name: Download 2025 Binance Vision XRPUSDT perp 1m + evaluate 4 locked arms
+        run: |
+          python - << 'PY'
+          import calendar, datetime, io, json, os, sys, urllib.request, zipfile
+          import numpy as np, pandas as pd
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+          months = [f"2025-{m:02d}" for m in range(1, 13)]
+          base_url = "https://data.binance.vision/data/futures/um/monthly/klines/XRPUSDT/1m"
+
+          frames = []
+          for ym in months:
+              url = f"{base_url}/XRPUSDT-1m-{ym}.zip"
+              print(f"Downloading {url} ...", flush=True)
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  raw = resp.read()
+              with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                  cname = [n for n in zf.namelist() if n.endswith(".csv")][0]
+                  with zf.open(cname) as f:
+                      first = f.readline().decode("utf-8", errors="ignore").strip()
+                      f.seek(0)
+                      has_hdr = not first.split(",")[0].strip().isdigit()
+                      df = pd.read_csv(
+                          f,
+                          header=0 if has_hdr else None,
+                          usecols=[0, 1, 2, 3, 4, 7, 10],
+                          names=["open_time_ms", "open", "high", "low", "close",
+                                 "quote_volume", "taker_buy_quote_volume"],
+                      )
+              for c in ["open_time_ms"]:
+                  df[c] = df[c].astype("int64")
+              for c in ["open", "high", "low", "close", "quote_volume", "taker_buy_quote_volume"]:
+                  df[c] = pd.to_numeric(df[c], errors="coerce")
+              print(f"  {ym}: rows={len(df)} bytes={len(raw)}", flush=True)
+              frames.append(df)
+
+          xrp = pd.concat(frames, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+
+          # Build exact 365-day minute grid
+          all_days = []
+          for ym in months:
+              y, m = int(ym[:4]), int(ym[5:7])
+              for d in range(1, calendar.monthrange(y, m)[1] + 1):
+                  all_days.append(f"{y:04d}-{m:02d}-{d:02d}")
+          day_ts = []
+          for d in all_days:
+              dt = datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+              t0 = int(dt.timestamp() * 1000)
+              day_ts.append(t0 + np.arange(1440, dtype="int64") * 60_000)
+          grid_ts = np.concatenate(day_ts)
+          ts_idx = pd.Index(grid_ts, name="open_time_ms")
+          ref = xrp.set_index("open_time_ms").reindex(ts_idx)
+
+          O = ref["open"].to_numpy(dtype=np.float64)
+          H = ref["high"].to_numpy(dtype=np.float64)
+          L = ref["low"].to_numpy(dtype=np.float64)
+          C = ref["close"].to_numpy(dtype=np.float64)
+          qv = np.nan_to_num(ref["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbq = np.nan_to_num(ref["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          nan_open = int(np.sum(~np.isfinite(O)))
+          print(f"GRID 2025: days={len(all_days)} mins={len(grid_ts)} nan_open={nan_open}", flush=True)
+
+          buy = tbq[:, None]
+          sell = np.maximum(0.0, qv - tbq)[:, None]
+
+          # Locked signal: W=120, K=5, TH=0.10
+          rat = A.ratio(buy, sell, 120)
+          chg = A.lagdiff(rat, 5)[:, 0]
+          dn = chg <= -0.10
+          up = chg >= 0.10
+          fdn = dn & (~np.concatenate([[False], dn[:-1]]))
+          fup = up & (~np.concatenate([[False], up[:-1]]))
+          print(f"SIGNALS: fup={int(fup.sum())} fdn={int(fdn.sum())}", flush=True)
+
+          n_days = len(all_days)
+          dm_arr = np.array([int(d[5:7]) - 1 for d in all_days], dtype=np.int32)
+
+          def sim_trades(side, sl_bps, min_hold):
+              init_frac = sl_bps / 1e4
+              tg, td, th = [], [], []
+              stops = 0
+              for i in range(n_days):
+                  lo, hi = i * 1440, (i + 1) * 1440
+                  t = lo
+                  while t < hi - 1:
+                      s = 0
+                      if fdn[t] and side != 1:
+                          s = -1
+                      elif fup[t] and side != -1:
+                          s = 1
+                      if s == 0:
+                          t += 1
+                          continue
+                      e = t + 1
+                      ep = O[e]
+                      if not (np.isfinite(ep) and ep > 0):
+                          t += 1
+                          continue
+                      sp = ep * (1.0 + init_frac) if s == -1 else ep * (1.0 - init_frac)
+                      ex = up if s == -1 else dn
+                      xb = hi - 1
+                      xp = C[hi - 1] if np.isfinite(C[hi - 1]) else ep
+                      rs = False
+                      j = e
+                      mh_bar = e + min_hold
+                      while j < hi:
+                          if not np.isfinite(O[j]):
+                              j += 1
+                              continue
+                          if s == -1 and H[j] >= sp:
+                              xp = sp if sp > O[j] else O[j]
+                              xb = j; rs = True; break
+                          if s == 1 and L[j] <= sp:
+                              xp = sp if sp < O[j] else O[j]
+                              xb = j; rs = True; break
+                          if j >= mh_bar and j < hi - 1 and ex[j] and np.isfinite(O[j + 1]):
+                              xp = O[j + 1]; xb = j + 1; break
+                          j += 1
+                      tg.append(s * (xp - ep) / ep * 1e4)
+                      td.append(i)
+                      th.append(xb - e)
+                      if rs: stops += 1
+                      t = xb
+              tr_n = len(tg)
+              if tr_n == 0:
+                  return dict(trades=0, stops=0, avg_hold=0.0, wr=0.0, gross=0.0, gross_per_tr=0.0,
+                              net13=0.0, net50=0.0, ex_bt=0.0, dd=0.0, r_dd=0.0, sharpe=0.0,
+                              mo_pos=0, by_month={m: 0.0 for m in months})
+              ga = np.array(tg, dtype=np.float64)
+              n13 = ga - 2.6
+              n50 = ga - 10.0
+              da = np.zeros(n_days, dtype=np.float64)
+              np.add.at(da, np.array(td, dtype=np.int32), n13)
+              cum = np.cumsum(da)
+              peak = np.maximum.accumulate(np.concatenate([[0.0], cum]))[1:]
+              dd = float(np.max(peak - cum))
+              sd = float(np.std(da, ddof=1))
+              sh = float((np.mean(da) / sd) * np.sqrt(365.0)) if sd > 0 else 0.0
+              ms = np.zeros(12, dtype=np.float64)
+              np.add.at(ms, dm_arr, da)
+              by_m = {months[k]: round(float(ms[k]), 2) for k in range(12)}
+              nt = float(n13.sum())
+              return dict(
+                  trades=tr_n, stops=stops,
+                  stop_rate=round(stops / tr_n, 4),
+                  avg_hold=round(float(np.mean(th)), 1),
+                  wr=round(float(np.mean(n13 > 0)), 4),
+                  gross=round(float(ga.sum()), 2),
+                  gross_per_tr=round(float(ga.mean()), 2),
+                  net13=round(nt, 2),
+                  net50=round(float(n50.sum()), 2),
+                  ex_bt=round(nt - float(n13.max()), 2),
+                  dd=round(dd, 2),
+                  r_dd=round(nt / dd, 2) if dd > 0 else 0.0,
+                  sharpe=round(sh, 2),
+                  mo_pos=int(np.sum(ms > 0)),
+                  by_month=by_m,
+              )
+
+          ARMS = [(60.0, 30), (60.0, 0), (30.0, 30), (30.0, 0)]
+          both_rows, ls_rows = [], []
+          for sl, mh in ARMS:
+              r = sim_trades(0, sl, mh)
+              r.update(W=120, K=5, TH=0.10, SL=sl, min_hold=mh, side="both")
+              both_rows.append(r)
+              print(f"BOTH SL={sl:.0f} MH={mh:2d}: tr={r['trades']} g/tr={r['gross_per_tr']} n13={r['net13']} n50={r['net50']} exBT={r['ex_bt']} DD={r['dd']} mo={r['mo_pos']}/12", flush=True)
+              for s_int, s_str in ((1, "long"), (-1, "short")):
+                  sr = sim_trades(s_int, sl, mh)
+                  sr.update(W=120, K=5, TH=0.10, SL=sl, min_hold=mh, side=s_str)
+                  ls_rows.append(sr)
+
+          os.makedirs("out_2025", exist_ok=True)
+          out = {
+              "dataset": "binance_vision_futures_um_XRPUSDT_1m_2025",
+              "days": n_days,
+              "nan_open": nan_open,
+              "fup": int(fup.sum()),
+              "fdn": int(fdn.sum()),
+              "both": both_rows,
+              "long_short": ls_rows,
+          }
+          with open("out_2025/s120_xrpperp_2025_summary.json", "w") as f:
+              json.dump(out, f, indent=2)
+          # Also save clean prepared parquet artifact for reuse if ever desired
+          out_pq = ref.reset_index()
+          out_pq.to_parquet("out_2025/xrpperp_2025_1m.parquet", index=False)
+          print(f"SAVED summary + parquet ({len(out_pq)} rows)", flush=True)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s120-xrpperp-2025-results
+          path: out_2025/
+          retention-days: 14
