@@ -1,0 +1,71 @@
+name: oos-oct-nov
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        venue: [binance, bybit, okx, kucoin, gate]
+        month: ["2026-10", "2026-11"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow
+      - name: Collect ${{ matrix.venue }} ${{ matrix.month }}
+        run: |
+          python kit/oos_oct_nov_collect.py \
+            --venue "${{ matrix.venue }}" \
+            --month "${{ matrix.month }}" \
+            --work "work_${{ matrix.venue }}_${{ matrix.month }}" \
+            --out "oos_out/${{ matrix.venue }}_${{ matrix.month }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oos-pq-${{ matrix.venue }}-${{ matrix.month }}
+          path: oos_out/${{ matrix.venue }}_${{ matrix.month }}
+          retention-days: 7
+
+  eval:
+    needs: collect
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow
+      - name: Download all 10 venue-month artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: oos-pq-*
+          path: oos_in
+          merge-multiple: false
+      - name: Re-layout downloaded dirs
+        run: |
+          mkdir -p oos_flat
+          for v in binance bybit okx kucoin gate; do
+            for m in 2026-10 2026-11; do
+              cp -r "oos_in/oos-pq-${v}-${m}" "oos_flat/${v}_${m}"
+            done
+          done
+          ls -la oos_flat
+      - name: Run locked 6-arm evaluation (T5_bn4 + S60_pool5)
+        run: |
+          python kit/oos_oct_nov_eval.py --in-dir oos_flat --out-dir oos_results
+      - uses: actions/upload-artifact@v4
+        with:
+          name: oos-oct-nov-results
+          path: oos_results
+          retention-days: 30
