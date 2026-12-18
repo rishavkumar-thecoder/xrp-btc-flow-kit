@@ -1,0 +1,35 @@
+name: pool6-sweep
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install deps
+        run: python -m pip install --upgrade pip && pip install numpy pandas pyarrow huggingface_hub
+      - name: Run consolidated 5/6-venue 4-feed sweep (524 Family A cells)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          python kit/pool6_sweep.py --engine engine/analyze_locked.py --out-dir out_pool6
+      - name: Upload sweep results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pool6-sweep-results
+          path: |
+            out_pool6/pool6_sweep_summary.json
+            out_pool6/pool6_sweep_all524.csv
+          if-no-files-found: warn
+          retention-days: 30
