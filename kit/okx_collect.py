@@ -1,0 +1,853 @@
+# -*- coding: utf-8 -*-
+"""okx_collect.py — OKX_OX4_COLLECTION_R1 (runs on the GitHub runner, never on the laptop).
+
+Reconstructs 1m klines for BTC/XRP spot+perp from OKX official DAILY TRADE archives and
+verifies them minute-by-minute against OKX's OWN official CANDLESTICK publication.
+DATA-ONLY lane: no strategy simulation, no tuning, no ranking. spent_days stays [].
+
+Diagnostic-first: every gate emits its evidence BEFORE asserting, and the report is
+written even when a gate fails, so one failed probe reveals the whole schema.
+"""
+import os, sys, json, time, hashlib, argparse, datetime, calendar, zipfile, re
+import urllib.request, urllib.error
+import numpy as np
+import pandas as pd
+import seal_guard as SG
+import parquet_io as PQ
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OX_CFG_PATH = os.path.join(HERE, "okx_config.json")
+ENGINE = os.path.join(HERE, "..", "engine", "analyze_locked.py")
+COLS = PQ.COLS
+
+
+def load_cfg(path=OX_CFG_PATH):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def load_sizes(cfg):
+    with open(os.path.join(HERE, cfg["expected_sizes_file"]), encoding="utf-8") as f:
+        return json.load(f)["sizes"]
+
+
+class GuardedRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, cfg):
+        self.cfg = cfg
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        SG.assert_host(newurl, self.cfg)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def opener(cfg):
+    return urllib.request.build_opener(GuardedRedirect(cfg))
+
+
+def month_days(ym):
+    y, m = int(ym[:4]), int(ym[5:7])
+    return ["%s-%02d" % (ym, d) for d in range(1, calendar.monthrange(y, m)[1] + 1)]
+
+
+def day_bounds_ms(day):
+    d = datetime.datetime.fromisoformat(day).replace(tzinfo=datetime.timezone.utc)
+    lo = int(d.timestamp() * 1000)
+    return lo, lo + 86400000
+
+
+def month_bounds_ms(ym):
+    lo, _ = day_bounds_ms(ym + "-01")
+    y, m = int(ym[:4]), int(ym[5:7])
+    nxt = "%04d-%02d-01" % (y + (m == 12), (m % 12) + 1)
+    hi, _ = day_bounds_ms(nxt)
+    return lo, hi
+
+
+def download(url, dest, cfg):
+    """Stream to disk, sha256 while downloading. Bounded transient retries (data fetch only)."""
+    SG.assert_host(url, cfg)
+    last = None
+    for attempt in range(int(cfg.get("download_retries", 3))):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "ox4-collect/1.0"})
+            h = hashlib.sha256(); n = 0
+            with opener(cfg).open(req, timeout=900) as r, open(dest, "wb") as f:
+                while True:
+                    b = r.read(1 << 20)
+                    if not b:
+                        break
+                    h.update(b); f.write(b); n += len(b)
+            if n == 0:
+                raise RuntimeError("empty download " + url)
+            return dict(url=url, bytes=n, sha256=h.hexdigest())
+        except Exception as e:
+            last = e
+            time.sleep(5 * (attempt + 1))
+    raise RuntimeError("DOWNLOAD FAILED %s: %s" % (url, last))
+
+
+def fetch(url, dest, cfg, expect=None):
+    """download + G6d: byte count must equal the pre-registered HEAD census size."""
+    st = download(url, dest, cfg)
+    if expect is not None:
+        if int(st["bytes"]) != int(expect):
+            raise RuntimeError("G6d SIZE MISMATCH %s: got %d, pre-registered %d" % (url, st["bytes"], int(expect)))
+        st["size_prereg"] = "MATCH"
+        st["expected_bytes"] = int(expect)
+    return st
+
+
+def zip_members(path):
+    with zipfile.ZipFile(path) as z:
+        return [dict(name=i.filename, bytes=i.file_size, compressed=i.compress_size) for i in z.infolist()]
+
+
+def zip_one(path):
+    with zipfile.ZipFile(path) as z:
+        names = [n for n in z.namelist() if not n.endswith("/")]
+    if len(names) != 1:
+        raise RuntimeError("ZIP: expected exactly 1 data member, got %r" % names)
+    return names[0]
+
+
+def raw_head(path, n=6):
+    out = []
+    with zipfile.ZipFile(path) as z, z.open(zip_one(path)) as f:
+        for _ in range(n):
+            b = f.readline()
+            if not b:
+                break
+            out.append(b.decode("utf-8", "replace").rstrip("\r\n"))
+    return out
+
+
+IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def looks_like_header(fields):
+    """A header row is all pure identifiers; a data row always carries numeric ts/px/sz."""
+    return len(fields) >= 3 and all(bool(IDENT_RE.match(str(f).strip())) for f in fields)
+
+
+def to_ms(vals):
+    t = np.asarray(vals, dtype="float64")
+    med = np.median(t)
+    if med >= 1e17:
+        return (t / 1e6).astype("int64")   # ns
+    if med >= 1e14:
+        return (t / 1e3).astype("int64")   # us
+    if med >= 1e11:
+        return t.astype("int64")           # ms
+    return (t * 1e3).astype("int64")       # s (possibly fractional)
+
+
+def agg_part(t_ms, is_buy, qty, px, row_base):
+    """Per-minute partials; open/close resolved by (timestamp, global row idx) — order-safe."""
+    quote = qty * px
+    d = pd.DataFrame({"m": (t_ms // 60000) * 60000, "ts": t_ms,
+                      "idx": row_base + np.arange(len(t_ms)), "px": px, "qty": qty, "q": quote,
+                      "bq": np.where(is_buy, quote, 0.0), "bqty": np.where(is_buy, qty, 0.0)})
+    g = d.groupby("m", sort=True)
+    part = g.agg(vol=("qty", "sum"), quote=("q", "sum"), n=("px", "size"),
+                 tbv=("bqty", "sum"), tbq=("bq", "sum"), hi=("px", "max"), lo=("px", "min"))
+    ds = d.sort_values(["ts", "idx"], kind="mergesort").groupby("m", sort=True)
+    first, last = ds.first(), ds.last()
+    part["open"] = first["px"]; part["close"] = last["px"]
+    part["open_ts"] = first["ts"]; part["open_idx"] = first["idx"]
+    part["close_ts"] = last["ts"]; part["close_idx"] = last["idx"]
+    return part
+
+
+def merge_parts(a, b):
+    if a is None:
+        return b
+    if b is None:
+        return a
+    m = a.index.union(b.index)
+    a, b = a.reindex(m), b.reindex(m)
+    out = pd.DataFrame(index=m)
+    for c in ["vol", "quote", "n", "tbv", "tbq"]:
+        out[c] = a[c].fillna(0.0) + b[c].fillna(0.0)
+    out["hi"] = np.fmax(a["hi"], b["hi"]); out["lo"] = np.fmin(a["lo"], b["lo"])
+    BIG = 1e18
+    ao = list(zip(a["open_ts"].fillna(BIG), a["open_idx"].fillna(BIG)))
+    bo = list(zip(b["open_ts"].fillna(BIG), b["open_idx"].fillna(BIG)))
+    ac = list(zip(a["close_ts"].fillna(-1), a["close_idx"].fillna(-1)))
+    bc = list(zip(b["close_ts"].fillna(-1), b["close_idx"].fillna(-1)))
+    pick_o = [bb < aa for aa, bb in zip(ao, bo)]
+    pick_c = [bb > aa for aa, bb in zip(ac, bc)]
+    for c, pick in [("open", pick_o), ("open_ts", pick_o), ("open_idx", pick_o),
+                    ("close", pick_c), ("close_ts", pick_c), ("close_idx", pick_c)]:
+        out[c] = np.where(pick, b[c], a[c])
+    return out
+
+
+def day_frame(part, day):
+    """Exact 1440-minute grid. Empty minutes: OHLC=prev close, vols 0. Leading: first open."""
+    lo, hi = day_bounds_ms(day)
+    grid = np.arange(lo, hi, 60000, dtype="int64")
+    p = part.reindex(grid)
+    n = p["n"].fillna(0).astype("int64")
+    if int(n.sum()) == 0:
+        raise RuntimeError("GRID: zero trades on %s" % day)
+    close = p["close"].ffill()
+    lead = close.isna()
+    close = close.fillna(p["open"].dropna().iloc[0])
+    z = n == 0
+    df = pd.DataFrame({"open_time_ms": grid,
+                       "open": p["open"].where(~z, close), "high": p["hi"].where(~z, close),
+                       "low": p["lo"].where(~z, close), "close": close,
+                       "volume": p["vol"].fillna(0.0), "close_time_ms": grid + 59999,
+                       "quote_volume": p["quote"].fillna(0.0), "trade_count": n,
+                       "taker_buy_base_volume": p["tbv"].fillna(0.0),
+                       "taker_buy_quote_volume": p["tbq"].fillna(0.0)})[COLS].reset_index(drop=True)
+    if len(df) != 1440 or df.isna().any().any():
+        raise RuntimeError("GRID: %s not exactly 1440 clean minutes" % day)
+    return df, dict(traded_minutes=int((n > 0).sum()), leading_fill=int(lead.sum()),
+                    trades=int(n.sum()))
+
+
+# --------------------------------------------------------------------------------------
+# Official candlestick publication (the independent verifier)
+# --------------------------------------------------------------------------------------
+C_TIME = ["ts", "timestamp", "time", "open_time", "opentime", "t", "candle_begin_time", "begin_time"]
+C_O = ["o", "open", "open_price"]; C_H = ["h", "high", "high_price"]
+C_L = ["l", "low", "low_price"]; C_C = ["c", "close", "close_price"]
+C_SKIP = ["confirm", "instid", "symbol", "inst", "close_time", "closetime"]
+
+
+def _num(df, i):
+    return pd.to_numeric(df.iloc[:, i], errors="coerce")
+
+
+def read_candles(path, day, stats):
+    """Parse OKX's official candlestick zip -> minute-indexed OHLC + named volume columns.
+
+    Structural checks are DIAGNOSTIC; the decisive gate is the exact comparison against
+    our trade reconstruction (a wrong interval could never match 1440 one-minute bars).
+    """
+    head = raw_head(path, 3)
+    stats["raw_head"] = head
+    has_hdr = looks_like_header(head[0].split(","))
+    with zipfile.ZipFile(path) as z, z.open(zip_one(path)) as f:
+        df = pd.read_csv(f, header=0 if has_hdr else None)
+    names = [str(c).strip().lower() for c in df.columns] if has_hdr else ["v%d" % i for i in range(df.shape[1])]
+    lo, hi = day_bounds_ms(day)
+    ti = None
+    if has_hdr:
+        for c in C_TIME:
+            if c in names:
+                ti = names.index(c); break
+    if ti is None:
+        best = None
+        for i in range(df.shape[1]):
+            v = _num(df, i)
+            if v.isna().any():
+                continue
+            t = to_ms(v.to_numpy())
+            frac = float(((t >= lo) & (t < hi)).mean())
+            if frac >= 0.999 and (best is None or frac > best[1]):
+                best = (i, frac)
+        if best is None:
+            raise RuntimeError("CANDLE SCHEMA: no in-window timestamp column; head=%r" % head[:2])
+        ti = best[0]
+    ts = to_ms(_num(df, ti).to_numpy())
+    ohlc = {}
+    if has_hdr and all(any(c in names for c in grp) for grp in (C_O, C_H, C_L, C_C)):
+        for key, grp in (("o", C_O), ("h", C_H), ("l", C_L), ("c", C_C)):
+            ohlc[key] = names.index(next(c for c in grp if c in names))
+    else:
+        found = None
+        for i in range(df.shape[1] - 3):
+            if i == ti:
+                continue
+            o, h, l, c = (_num(df, i + k).to_numpy() for k in range(4))
+            if not (np.isfinite(o).all() and np.isfinite(h).all() and np.isfinite(l).all() and np.isfinite(c).all()):
+                continue
+            ok = float(((l <= np.minimum(o, c) + 1e-9) & (h >= np.maximum(o, c) - 1e-9)).mean())
+            if ok >= 0.999:
+                found = (i, ok); break
+        if found is None:
+            raise RuntimeError("CANDLE SCHEMA: no OHLC block found; head=%r" % head[:2])
+        i = found[0]
+        ohlc = {"o": i, "h": i + 1, "l": i + 2, "c": i + 3}
+    used = set([ti]) | set(ohlc.values())
+    vols = {}
+    for i in range(df.shape[1]):
+        if i in used or (has_hdr and names[i] in C_SKIP):
+            continue
+        v = _num(df, i)
+        if v.isna().any():
+            continue
+        vols[names[i] if has_hdr else "col%d" % i] = v.to_numpy()
+    if not vols:
+        raise RuntimeError("CANDLE SCHEMA: no volume columns; names=%r" % names)
+    out = pd.DataFrame({"ts": ts, "o": _num(df, ohlc["o"]).to_numpy(), "h": _num(df, ohlc["h"]).to_numpy(),
+                        "l": _num(df, ohlc["l"]).to_numpy(), "c": _num(df, ohlc["c"]).to_numpy()})
+    for k, v in vols.items():
+        out[k] = v
+    out = out.set_index("ts").sort_index()
+    if out.index.has_duplicates:
+        raise RuntimeError("CANDLE: duplicate timestamps (%d)" % int(out.index.duplicated().sum()))
+    if not ((out.index.to_numpy() >= lo) & (out.index.to_numpy() < hi)).all():
+        raise RuntimeError("CANDLE: rows outside day %s" % day)
+    if (out.index.to_numpy() % 60000 != 0).any():
+        raise RuntimeError("CANDLE: timestamps not minute-aligned")
+    d = np.diff(out.index.to_numpy())
+    med = float(np.median(d)) if len(d) else 0.0
+    stats["candle_rows"] = int(len(out)); stats["candle_median_gap_ms"] = med
+    stats["candle_cols"] = dict(ti=ti, ohlc=ohlc, vols=sorted(vols), header=names, has_header=has_hdr)
+    if len(out) < 1200 or med != 60000.0:
+        raise RuntimeError("CANDLE INTERVAL: rows=%d median_gap=%s (expected ~1440 rows @ 60000ms)" % (len(out), med))
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Trade CSV layout resolution — evidence, never assumption
+# --------------------------------------------------------------------------------------
+T_TIME = ["ts", "timestamp", "time", "t", "transacttime", "trade_time", "tradetime", "created_at"]
+T_PRICE = ["px", "price", "p", "trade_price"]
+T_QTY = ["sz", "size", "qty", "quantity", "amount", "vol", "volume", "q"]
+T_SIDE = ["side", "direction", "takerside", "taker_side", "bs"]
+T_SYM = ["instid", "symbol", "inst", "pair"]
+SIDE_VALUES = {"buy", "sell", "b", "s", "0", "1"}
+PROVISIONAL_NUM_MAP = {"0": "buy", "1": "sell", "b": "buy", "s": "sell"}
+
+
+def _minute_sum(t_ms, vals):
+    return pd.Series(np.asarray(vals, dtype="float64")).groupby((t_ms // 60000) * 60000).sum()
+
+
+def _ratio_spread(ours, official):
+    """Relative spread of official/ours over common positive minutes (identification only)."""
+    j = pd.concat([ours.rename("a"), official.rename("b")], axis=1).dropna()
+    j = j[j["a"] > 0]
+    if len(j) < 30:
+        return None, 0
+    r = (j["b"] / j["a"]).to_numpy()
+    med = float(np.median(r))
+    if med <= 0:
+        return None, len(j)
+    return float(np.max(np.abs(r / med - 1.0))), len(j)
+
+
+def resolve_layout(ch, header, lo_ms, hi_ms, cand, stats):
+    """Identify time/side/price/qty columns. Name-based first, else data-driven against
+    the OFFICIAL candle publication (price containment + volume-ratio constancy)."""
+    ev = {"header": header, "ncols": int(ch.shape[1])}
+    names = [str(c).strip().lower() for c in header] if header else []
+
+    def pick(cands):
+        for c in cands:
+            if c in names:
+                return names.index(c)
+        return None
+
+    ti, pi, qi, si = pick(T_TIME), pick(T_PRICE), pick(T_QTY), pick(T_SIDE)
+    if None not in (ti, pi, qi, si):
+        lay = dict(time=ti, price=pi, qty=qi, side=si,
+                   sym=pick(T_SYM), layout="name_based", header=names)
+        ev["name_based"] = lay
+        stats["layout_evidence"] = ev
+        return lay
+    # ---- data-driven fallback ----
+    numeric = [i for i in range(ch.shape[1]) if not _num(ch, i).isna().any()]
+    ev["numeric_cols"] = numeric
+    tinfo = {}
+    for i in numeric:
+        t = to_ms(_num(ch, i).to_numpy())
+        tinfo[i] = float(((t >= lo_ms) & (t < hi_ms)).mean())
+    ev["time_in_window_frac"] = tinfo
+    tcands = [i for i, f in tinfo.items() if f >= 0.999]
+    if len(tcands) != 1:
+        raise RuntimeError("LAYOUT: ambiguous timestamp column %r (frac=%r)" % (tcands, tinfo))
+    ti = tcands[0]
+    scands = []
+    for i in range(ch.shape[1]):
+        u = set(ch.iloc[:, i].astype(str).str.strip().str.lower().unique())
+        if u and u <= SIDE_VALUES:
+            scands.append(i)
+    ev["side_candidates"] = scands
+    if len(scands) != 1:
+        raise RuntimeError("LAYOUT: ambiguous side column %r" % scands)
+    si = scands[0]
+    t_ms = to_ms(_num(ch, ti).to_numpy())
+    minute = (t_ms // 60000) * 60000
+    cl = cand["l"].reindex(minute).to_numpy(); chh = cand["h"].reindex(minute).to_numpy()
+    cont = {}
+    for i in numeric:
+        if i == ti:
+            continue
+        v = _num(ch, i).to_numpy()
+        ok = np.isfinite(cl) & np.isfinite(chh)
+        cont[i] = float(((v >= cl[ok] - 1e-9) & (v <= chh[ok] + 1e-9)).mean()) if ok.any() else 0.0
+    ev["price_containment"] = cont
+    order = sorted(cont.items(), key=lambda kv: -kv[1])
+    if not order or order[0][1] < float(stats["cfg_price_min"]):
+        raise RuntimeError("LAYOUT: no price column with >=%.3f candle containment %r" % (stats["cfg_price_min"], cont))
+    if len(order) > 1 and order[1][1] > float(stats["cfg_price_runnerup_max"]):
+        raise RuntimeError("LAYOUT: price column ambiguous %r" % cont)
+    pi = order[0][0]
+    volcols = [c for c in cand.columns if c not in ("o", "h", "l", "c")]
+    pxv = _num(ch, pi).to_numpy()
+    qinfo = {}
+    for i in numeric:
+        if i in (ti, pi):
+            continue
+        qv = _num(ch, i).to_numpy()
+        ours_v = _minute_sum(t_ms, qv)
+        ours_q = _minute_sum(t_ms, pxv * qv)
+        best = None
+        for cv in volcols:
+            mv, sv, nv = _ratio_stats(ours_v, cand[cv])
+            if sv is None or sv > 1e-6:
+                continue
+            for cq in volcols:
+                mq, sq, _ = _ratio_stats(ours_q, cand[cq])
+                if sq is None or sq > 1e-6 or abs(mv / mq - 1.0) > 1e-6:
+                    continue
+                cand_ok = dict(vol_col=cv, quote_col=cq, ratio=mv, vol_spread=sv,
+                               quote_spread=sq, minutes=nv)
+                if best is None or sv + sq < best["vol_spread"] + best["quote_spread"]:
+                    best = cand_ok
+        if best is not None:
+            qinfo[i] = best
+    ev["qty_ratio"] = qinfo
+    # A trade-id column can look volume-like on its own; requiring the SAME constant for
+    # both the base and the quote identity is what makes the identification decisive.
+    good = list(qinfo)
+    if len(good) != 1:
+        raise RuntimeError("LAYOUT: ambiguous qty column %r (evidence=%r)" % (good, qinfo))
+    qi = good[0]
+    lay = dict(time=ti, price=pi, qty=qi, side=si, sym=pick(T_SYM), layout="data_driven", header=names)
+    stats["layout_evidence"] = ev
+    return lay
+
+
+def norm_chunk(ch, lay, lo_ms, hi_ms):
+    t_ms = to_ms(_num(ch, lay["time"]).to_numpy())
+    if lay.get("sym") is not None:
+        pass  # instrument authority is the hash-locked URL; symbol column informational
+    side = ch.iloc[:, lay["side"]].astype(str).str.strip().str.lower()
+    u = set(side.unique())
+    if u <= {"buy", "sell"}:
+        is_buy = (side == "buy").to_numpy(); kind = "string"
+    elif u <= {"b", "s"}:
+        is_buy = (side == "b").to_numpy(); kind = "string_bs"
+    elif u <= {"0", "1"}:
+        is_buy = (side.map(PROVISIONAL_NUM_MAP) == "buy").to_numpy(); kind = "numeric_provisional"
+    else:
+        raise RuntimeError("SCHEMA: bad side values %r" % sorted(u)[:8])
+    qty = _num(ch, lay["qty"]).to_numpy(dtype="float64")
+    px = _num(ch, lay["price"]).to_numpy(dtype="float64")
+    if not ((qty > 0).all() and (px > 0).all() and np.isfinite(qty).all() and np.isfinite(px).all()):
+        raise RuntimeError("SCHEMA: non-positive/non-finite qty or price")
+    if not ((t_ms >= lo_ms) & (t_ms < hi_ms)).all():
+        raise RuntimeError("WINDOW: rows outside [%d,%d) (min=%d max=%d)" % (lo_ms, hi_ms, int(t_ms.min()), int(t_ms.max())))
+    return t_ms, is_buy, qty, px, kind
+
+
+def stream_trades(path, lo_ms, hi_ms, cfg, stats, cand, day):
+    """One pass over the OKX trade CSV -> merged per-minute RAW partials (contract units)."""
+    head = raw_head(path, 4)
+    stats["raw_head"] = head
+    has_hdr = looks_like_header(head[0].split(","))
+    stats["has_header"] = has_hdr
+    stats["cfg_price_min"] = float(cfg["price_containment_min"])
+    stats["cfg_price_runnerup_max"] = float(cfg["price_containment_runnerup_max"])
+    part, rows, lay, kind = None, 0, None, None
+    with zipfile.ZipFile(path) as z, z.open(zip_one(path)) as f:
+        reader = pd.read_csv(f, header=0 if has_hdr else None, chunksize=int(cfg["chunk_rows"]))
+        for ch in reader:
+            if lay is None:
+                lay = resolve_layout(ch, list(ch.columns) if has_hdr else None, lo_ms, hi_ms, cand, stats)
+                stats["layout"] = {k: lay[k] for k in ("time", "price", "qty", "side", "sym", "layout")}
+                print("SCHEMA %s header=%s has_header=%s layout=%s" % (
+                    stats.get("feed", "?"), head[0], has_hdr, stats["layout"]), flush=True)
+            try:
+                t_ms, is_buy, qty, px, kind = norm_chunk(ch, lay, lo_ms, hi_ms)
+            except Exception as e:
+                print("SCHEMA FAIL rows=%d: %s" % (len(ch), e), flush=True)
+                print("HEAD4 %s" % head, flush=True)
+                print("LAYOUT %s" % lay, flush=True)
+                print("DTYPES %s" % ch.dtypes.astype(str).to_dict(), flush=True)
+                print("HEAD3\n%s" % ch.head(3).to_string(), flush=True)
+                raise
+            part = merge_parts(part, agg_part(t_ms, is_buy, qty, px, rows))
+            rows += len(ch)
+    if rows == 0 or part is None:
+        raise RuntimeError("EMPTY trade file")
+    stats["rows"] = rows; stats["side_kind"] = kind
+    return part
+
+
+# --------------------------------------------------------------------------------------
+# G6b/G6c: unit + quote identity, derived from the official publication
+# --------------------------------------------------------------------------------------
+def _ratio_stats(ours, official):
+    j = pd.concat([ours.rename("a"), official.rename("b")], axis=1).dropna()
+    j = j[j["a"] > 0]
+    if len(j) < 30:
+        return None, None, len(j)
+    r = (j["b"] / j["a"]).to_numpy()
+    med = float(np.median(r))
+    if med <= 0:
+        return None, None, len(j)
+    return med, float(np.max(np.abs(r / med - 1.0))), len(j)
+
+
+def identify_units(cfg, part, cand, feedkey, day):
+    """Identify contract/base/quote columns and ctVal from OKX's own candles. Fail-closed."""
+    tol = float(cfg["ctval_rel_tol"])
+    cands = [float(x) for x in cfg["ctval_candidates"][feedkey]]
+    volcols = [c for c in cand.columns if c not in ("o", "h", "l", "c")]
+    raw_vol = part["vol"]; raw_quote = part["quote"]
+    ev, base_hits, quote_hits, contract_hits = {}, [], [], []
+    for c in volcols:
+        mv, sv, nv = _ratio_stats(raw_vol, cand[c])
+        mq, sq, nq = _ratio_stats(raw_quote, cand[c])
+        ev[c] = dict(vol_ratio=mv, vol_spread=sv, quote_ratio=mq, quote_spread=sq, minutes=nv)
+        if sv is not None and sv <= tol:
+            if abs(mv - 1.0) <= tol:
+                contract_hits.append(c)
+            for ct in cands:
+                if abs(mv / ct - 1.0) <= tol:
+                    base_hits.append((c, ct))
+        if sq is not None and sq <= tol:
+            for ct in cands:
+                if abs(mq / ct - 1.0) <= tol:
+                    quote_hits.append((c, ct))
+    if len(base_hits) != 1:
+        raise RuntimeError("G6b UNIT: base column/ctVal not uniquely identified on %s %s: %r (evidence=%r)"
+                           % (feedkey, day, base_hits, ev))
+    base_col, ctval = base_hits[0]
+    qq = [(c, ct) for c, ct in quote_hits if ct == ctval]
+    if len(qq) != 1:
+        raise RuntimeError("G6c QUOTE: quote column not uniquely identified on %s %s: %r (evidence=%r)"
+                           % (feedkey, day, qq, ev))
+    if len(contract_hits) != 1:
+        raise RuntimeError("G6b UNIT: contract column not uniquely identified on %s %s: %r" % (feedkey, day, contract_hits))
+    return dict(ctval=ctval, base_col=base_col, quote_col=qq[0][0], contract_col=contract_hits[0],
+                day=day, evidence=ev)
+
+
+def assert_units(cfg, part, cand, mapping, feedkey, day):
+    """Re-assert the sealed mapping on EVERY day (no silent drift)."""
+    tol = float(cfg["ctval_rel_tol"]); ct = float(mapping["ctval"])
+    out = {}
+    for role, ours, want in (("contract", part["vol"], 1.0),
+                             ("base", part["vol"], ct),
+                             ("quote", part["quote"], ct)):
+        col = mapping[role + "_col"]
+        med, spread, n = _ratio_stats(ours, cand[col])
+        if med is None or spread > tol or abs(med / want - 1.0) > tol:
+            raise RuntimeError("UNIT DRIFT %s %s %s: ratio=%s spread=%s want=%s" % (feedkey, day, role, med, spread, want))
+        out[role] = dict(col=col, ratio=med, spread=spread, minutes=n)
+    return out
+
+
+def scale_part(part, ctval):
+    """RAW (contract) units -> BASE COIN units, matching BN4/BY4 semantics exactly."""
+    p = part.copy()
+    for c in ("vol", "quote", "tbv", "tbq"):
+        p[c] = p[c] * float(ctval)
+    return p
+
+
+def candle_compare(cfg, ours, cand, mapping, tag):
+    """G6a OFFICIAL CANDLE EXACT: every minute, OHLC + base volume + quote volume."""
+    tol = cfg["candle_tolerances"]
+    if len(ours) != 1440:
+        raise RuntimeError("CANDLE CMP %s: our frame is not 1440 rows" % tag)
+    o = ours.set_index("open_time_ms")
+    common = o.index.intersection(cand.index)
+    if len(common) < 1200:
+        raise RuntimeError("CANDLE CMP %s: only %d common minutes" % (tag, len(common)))
+    a = o.loc[common]; b = cand.loc[common]
+    mp = 0.0
+    for oc, cc in (("open", "o"), ("high", "h"), ("low", "l"), ("close", "c")):
+        x = a[oc].to_numpy(); y = b[cc].to_numpy()
+        d = np.abs(x - y) / np.maximum(np.abs(y), 1e-12)
+        mp = max(mp, float(d.max()))
+        if (d > float(tol["price_rel"])).any():
+            bad = int(np.argmax(d))
+            raise RuntimeError("CANDLE PRICE %s %s max rel %.3g at minute %d (ours=%r official=%r)"
+                               % (tag, oc, d.max(), int(common[bad]), float(x[bad]), float(y[bad])))
+    mv = mt = 0.0
+    for oc, cc, key in (("volume", mapping["base_col"], "volume_rel"),
+                        ("quote_volume", mapping["quote_col"], "turnover_rel")):
+        x = a[oc].to_numpy(); y = b[cc].to_numpy()
+        d = np.abs(x - y) / np.maximum(np.abs(y), 1e-12)
+        m = float(d.max())
+        if oc == "volume":
+            mv = max(mv, m)
+        else:
+            mt = max(mt, m)
+        if (d > float(tol[key])).any():
+            bad = int(np.argmax(d))
+            raise RuntimeError("CANDLE VOL %s %s max rel %.3g at minute %d (ours=%r official=%r)"
+                               % (tag, oc, m, int(common[bad]), float(x[bad]), float(y[bad])))
+    missing = o.index.difference(cand.index)
+    if len(missing):
+        nz = int((o.loc[missing, "trade_count"].to_numpy() > 0).sum())
+        if nz:
+            raise RuntimeError("CANDLE COVERAGE %s: %d minutes absent from official file but we traded them" % (tag, nz))
+    invented = int((a["trade_count"].to_numpy() == 0).sum())
+    if invented:
+        raise RuntimeError("CANDLE COVERAGE %s: %d official minutes with zero reconstructed trades" % (tag, invented))
+    return dict(minutes=int(len(common)), absent_minutes=int(len(missing)),
+                max_price_rel=mp, max_volume_rel=mv, max_turnover_rel=mt)
+
+
+# --------------------------------------------------------------------------------------
+# G4b: taker-side confirmation against CHECKSUM-verified Binance Vision klines
+# --------------------------------------------------------------------------------------
+V_VOL = ["volume"]; V_TBV = ["taker_buy_volume", "taker_buy_base_volume", "taker_buy_asset_volume"]
+V_TIME = ["open_time", "opentime", "ts", "time"]
+
+
+def vision_month(cfg, feed, month, raw_dir, stats):
+    url = cfg["vision_monthly"].format(base=cfg["vision_base"], vis=feed["vision"],
+                                       sym=feed["vsym"], month=month)
+    dest = os.path.join(raw_dir, os.path.basename(url))
+    st = download(url, dest, cfg)
+    cst = download(url + ".CHECKSUM", dest + ".CHECKSUM", cfg)
+    want = open(dest + ".CHECKSUM", encoding="utf-8").read().split()[0].strip().lower()
+    if st["sha256"] != want:
+        raise RuntimeError("VISION CHECKSUM MISMATCH %s: %s != %s" % (url, st["sha256"], want))
+    st["checksum"] = want; st["lineage"] = "LINEAGE_EXACT"
+    head = raw_head(dest, 2)
+    has_hdr = looks_like_header(head[0].split(","))
+    with zipfile.ZipFile(dest) as z, z.open(zip_one(dest)) as f:
+        df = pd.read_csv(f, header=0 if has_hdr else None)
+    names = [str(c).strip().lower() for c in df.columns] if has_hdr else []
+
+    def idx(cands, default):
+        for c in cands:
+            if c in names:
+                return names.index(c)
+        return default
+
+    ti, vi, bi = idx(V_TIME, 0), idx(V_VOL, 5), idx(V_TBV, 9)
+    ts = to_ms(_num(df, ti).to_numpy())
+    out = pd.DataFrame({"vol": _num(df, vi).to_numpy(), "tbv": _num(df, bi).to_numpy()}, index=ts)
+    out = out[~out.index.duplicated()].sort_index()
+    os.remove(dest); os.remove(dest + ".CHECKSUM")
+    stats["vision"] = dict(url=url, bytes=st["bytes"], sha256=st["sha256"], checksum=want,
+                           rows=int(len(out)), cols=dict(time=ti, vol=vi, tbv=bi), has_header=has_hdr)
+    return out
+
+
+def _share(part):
+    v = part["vol"].to_numpy(dtype="float64")
+    b = part["tbv"].to_numpy(dtype="float64")
+    ok = v > 0
+    return pd.Series(np.where(ok, b / np.where(ok, v, 1.0), np.nan), index=part.index)
+
+
+def side_confirm(cfg, parts, refs, days, stats):
+    """Pooled cross-venue taker-flow confirmation (A6-style: no single-day knife edges)."""
+    ev = {}
+    for asset in ("BTC", "XRP"):
+        okx = _share(parts[(asset, "perpetual")])
+        ref = refs[asset]
+        rs = pd.Series(np.where(ref["vol"].to_numpy() > 0,
+                                ref["tbv"].to_numpy() / np.where(ref["vol"].to_numpy() > 0, ref["vol"].to_numpy(), 1.0),
+                                np.nan), index=ref.index)
+        pooled_x, pooled_y, day_r = [], [], {}
+        for d in days:
+            lo, hi = day_bounds_ms(d)
+            a = okx[(okx.index >= lo) & (okx.index < hi)]
+            b = rs.reindex(a.index)
+            j = pd.concat([a.rename("x"), b.rename("y")], axis=1).dropna()
+            if len(j) >= 60:
+                day_r[d] = float(np.corrcoef(j["x"], j["y"])[0, 1])
+            if len(j):
+                pooled_x.append(j["x"].to_numpy()); pooled_y.append(j["y"].to_numpy())
+        if not pooled_x:
+            raise RuntimeError("G4b: no common minutes for %s" % asset)
+        X = np.concatenate(pooled_x); Y = np.concatenate(pooled_y)
+        if len(X) < int(cfg["side_min_minutes"]):
+            raise RuntimeError("G4b: only %d common minutes for %s (need %d)" % (len(X), asset, int(cfg["side_min_minutes"])))
+        r = float(np.corrcoef(X, Y)[0, 1])
+        sgn = 1.0 if r >= 0 else -1.0
+        frac = float(np.mean([1.0 if (v >= 0) == (sgn >= 0) else 0.0 for v in day_r.values()])) if day_r else 0.0
+        ev[asset] = dict(pooled_minutes=int(len(X)), pooled_pearson_r=r, day_sign_frac=frac,
+                         days=len(day_r), day_r={k: round(v, 6) for k, v in sorted(day_r.items())})
+        print("SIDE %s pooled_n=%d r=%.4f day_sign=%.3f" % (asset, len(X), r, frac), flush=True)
+    stats["side_evidence"] = ev
+    return ev
+
+
+def side_gate(cfg, ev, flipped):
+    thr = float(cfg["side_pooled_corr_threshold"]); need = float(cfg["side_day_sign_frac"])
+    signs = []
+    for asset, v in ev.items():
+        if abs(v["pooled_pearson_r"]) < thr:
+            raise RuntimeError("G4b FAIL %s: pooled |r|=%.4f < %.2f" % (asset, abs(v["pooled_pearson_r"]), thr))
+        if v["day_sign_frac"] < need:
+            raise RuntimeError("G4b FAIL %s: day sign agreement %.3f < %.2f" % (asset, v["day_sign_frac"], need))
+        signs.append(1 if v["pooled_pearson_r"] > 0 else -1)
+    if len(set(signs)) != 1 or signs[0] != 1:
+        raise RuntimeError("G4b FAIL: BTC/XRP taker-flow signs disagree or are negative: %r" % signs)
+    return "PASS (pooled cross-venue taker-flow, |r|>=%.2f, day-sign>=%.2f, flipped=%s)" % (thr, need, flipped)
+
+
+def flip_parts(parts):
+    """Exact complement flip of the taker split (used only if a numeric map was inverted)."""
+    for k, p in parts.items():
+        if p is None:
+            continue
+        p["tbv"] = p["vol"] - p["tbv"]
+        p["tbq"] = p["quote"] - p["tbq"]
+
+
+# --------------------------------------------------------------------------------------
+# Orchestration
+# --------------------------------------------------------------------------------------
+def run(root, month=None, probe=None, cfg=None):
+    cfg = cfg or load_cfg()
+    os.makedirs(root, exist_ok=True)
+    raw = os.path.join(root, "raw"); os.makedirs(raw, exist_ok=True)
+    ym = probe[:7] if probe else month
+    days = [probe] if probe else month_days(ym)
+    name = "okx_probe_report.json" if probe else "okx_collect_report.json"
+    rpath = os.path.join(root, name)
+    rep = dict(lane=cfg["lane"], lineage_tier=cfg["lineage_tier"], lineage_note=cfg["lineage_note"],
+               zero_strategy_tests=True, gate_design=cfg["gate_design"], month=ym, probe=probe,
+               day_list=days, gates={}, sources=[], units={}, candle_cmp={}, side={}, all_pass=False)
+    try:
+        rep["gates"]["G1_engine_sha"] = SG.assert_engine(ENGINE, cfg)
+        for d in days:
+            SG.assert_day(d, None, cfg)
+        rep["gates"]["G2_scope"] = "PASS (%d days, teacher only)" % len(days)
+        rep["gates"]["G3_allowlist"] = "PASS (every URL + redirect checked)"
+        sizes = load_sizes(cfg)
+        feed_of = {(f["asset"], f["market"]): f for f in cfg["feeds"]}
+        parts, cands, unit_map, daystats = {}, {}, {}, {}
+        for key in cfg["series"]:
+            key = tuple(key); f = feed_of[key]; fk = "%s_%s" % key
+            cands[key] = {}
+            for d in days:
+                ymd = d.replace("-", "")
+                curl = cfg["candles_url"].format(ymd=ymd, inst=f["inst"], day=d)
+                cdest = os.path.join(raw, os.path.basename(curl))
+                cst = fetch(curl, cdest, cfg, expect=sizes[fk]["candlesticks"][d])
+                cstats = {}
+                cands[key][d] = read_candles(cdest, d, cstats)
+                os.remove(cdest)
+                if d == days[0]:
+                    cst.update(cstats); cst.update(feed=fk, pub="candlesticks", day=d)
+                    rep["sources"].append(cst)
+            part = None
+            for d in days:
+                ymd = d.replace("-", "")
+                turl = cfg["trades_url"].format(ymd=ymd, inst=f["inst"], day=d)
+                tdest = os.path.join(raw, os.path.basename(turl))
+                tst = fetch(turl, tdest, cfg, expect=sizes[fk]["trades"][d])
+                st = {"feed": fk, "day": d}
+                lo, hi = day_bounds_ms(d)
+                p = stream_trades(tdest, lo, hi, cfg, st, cands[key][d], d)
+                os.remove(tdest)
+                st.pop("cfg_price_min", None); st.pop("cfg_price_runnerup_max", None)
+                tst.update(st)
+                if d != days[0]:
+                    tst.pop("raw_head", None); tst.pop("layout_evidence", None)
+                rep["sources"].append(tst)
+                part = merge_parts(part, p)
+            parts[key] = part
+            um = identify_units(cfg, part, cands[key][days[0]], fk, days[0])
+            unit_map[key] = um
+            rep["units"][fk] = dict(ctval=um["ctval"], base_col=um["base_col"], quote_col=um["quote_col"],
+                                    contract_col=um["contract_col"], identified_on=um["day"],
+                                    evidence=um["evidence"], per_day={})
+            for d in days:
+                rep["units"][fk]["per_day"][d] = assert_units(cfg, part, cands[key][d], um, fk, d)
+            print("FEED OK %s rows=%d ctVal=%s base_col=%s quote_col=%s" % (
+                fk, sum(s.get("rows", 0) for s in rep["sources"] if s.get("feed") == fk and s.get("pub") != "candlesticks"),
+                um["ctval"], um["base_col"], um["quote_col"]), flush=True)
+        rep["gates"]["G4_schema"] = "PASS"
+        rep["gates"]["G6b_units"] = "PASS (ctVal identified from official candles, asserted every day)"
+        rep["gates"]["G6c_quote_identity"] = "PASS (quote column ratio == ctVal, rel<=1e-6)"
+        rep["gates"]["G6d_size_prereg"] = "PASS (%d files match the sealed HEAD census)" % (
+            len([s for s in rep["sources"] if s.get("size_prereg") == "MATCH"]) + 0)
+        # ---- G4b: independent taker-side confirmation (CHECKSUM-verified Vision) ----
+        refs, vinfo = {}, {}
+        for asset in ("BTC", "XRP"):
+            vst = {}
+            refs[asset] = vision_month(cfg, feed_of[(asset, "perpetual")], ym, raw, vst)
+            vinfo[asset] = vst["vision"]
+        rep["vision_reference"] = vinfo
+        sstat = {}
+        ev = side_confirm(cfg, parts, refs, days, sstat)
+        kinds = sorted({s["side_kind"] for s in rep["sources"] if "side_kind" in s})
+        flipped = False
+        if kinds == ["numeric_provisional"] and all(v["pooled_pearson_r"] < 0 for v in ev.values()):
+            flip_parts(parts); flipped = True
+            ev = side_confirm(cfg, parts, refs, days, sstat)
+        rep["side"] = dict(evidence=ev, flipped=flipped, side_kinds=kinds)
+        rep["gates"]["G4b_side"] = side_gate(cfg, ev, flipped)
+        # ---- build base-coin frames and run the exact official-candle comparison ----
+        kls = {}
+        for key in cfg["series"]:
+            key = tuple(key); fk = "%s_%s" % key
+            sp = scale_part(parts[key], unit_map[key]["ctval"])
+            frames = []
+            for d in days:
+                df, st = day_frame(sp, d)
+                cs = candle_compare(cfg, df, cands[key][d], unit_map[key], "%s@%s" % (fk, d))
+                rep["candle_cmp"].setdefault(fk, {})[d] = cs
+                daystats.setdefault(d, {})[fk] = dict(st, candle=cs)
+                frames.append(df)
+            kls[key] = pd.concat(frames, ignore_index=True)
+        rep["gates"]["G5_grid"] = "PASS (%d days x 1440 x 4)" % len(days)
+        rep["gates"]["G6a_official_candle_exact"] = "PASS (OHLC rel<=1e-9, volumes rel<=1e-6, every minute)"
+        rep["days"] = daystats
+        pp = os.path.join(root, "parquet", "flow_okx_%s.parquet" % (probe or month))
+        pinfo = PQ.pack(kls, pp)
+        back = pd.read_parquet(pp)
+        want = pd.concat([kl.assign(asset=a, market=m) for (a, m), kl in kls.items()], ignore_index=True)
+        want = want[["asset", "market"] + COLS].sort_values(["asset", "market", "open_time_ms"]).reset_index(drop=True)
+        pd.testing.assert_frame_equal(back, want)
+        if len(back) != len(days) * 1440 * 4:
+            raise RuntimeError("PARQUET rows %d != %d" % (len(back), len(days) * 1440 * 4))
+        pinfo["sha256"] = SG.sha256(pp)
+        rep["parquet"] = pinfo
+        rep["gates"]["G7_parquet_roundtrip"] = "PASS"
+        rep["all_pass"] = True
+        print("OKX COLLECT DONE %s | days=%d rows=%d" % (probe or month, len(days), pinfo["rows"]), flush=True)
+    except Exception as e:
+        import traceback
+        rep["error"] = "%s: %s" % (type(e).__name__, e)
+        rep["traceback"] = traceback.format_exc()[-4000:]
+        print("OKX COLLECT FAILED: %s" % rep["error"], flush=True)
+        raise
+    finally:
+        with open(rpath, "w", encoding="utf-8") as fh:
+            json.dump(rep, fh, indent=1, sort_keys=True, default=str)
+        print("REPORT -> %s (all_pass=%s)" % (rpath, rep["all_pass"]), flush=True)
+    return rep
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--root", required=True)
+    ap.add_argument("--month", default=None)
+    ap.add_argument("--probe", default=None, help="YYYY-MM-DD single-day probe (no HF push)")
+    ap.add_argument("--config", default=OX_CFG_PATH)
+    a = ap.parse_args()
+    cfg = load_cfg(a.config)
+    if a.probe:
+        if a.probe[:7] not in cfg["months"]:
+            raise SystemExit("probe day outside lane scope")
+        run(a.root, probe=a.probe, cfg=cfg)
+    elif a.month:
+        if a.month not in cfg["months"]:
+            raise SystemExit("month outside lane scope (2026-01..2026-08 only)")
+        run(a.root, month=a.month, cfg=cfg)
+    else:
+        raise SystemExit("give --month or --probe")
+
+
+if __name__ == "__main__":
+    main()

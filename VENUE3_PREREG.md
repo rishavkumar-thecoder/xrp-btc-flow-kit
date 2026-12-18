@@ -1,0 +1,123 @@
+# VENUE3 / OKX — OX4 COLLECTION R1 (pre-registration)
+
+**Lane:** `OKX_OX4_COLLECTION_R1` · **Type:** DATA-ONLY feed extension · **Strategy spend: ZERO**
+**Sealed before any dispatch.** Commit timestamp on `origin/main` is the seal. Any later change is an
+openly disclosed Amendment (A1, A2, …) appended below — never a silent edit.
+
+## 1. Why a third venue (user philosophy)
+
+Stability of profit over maximal profit; fewer, higher-conviction trades rather than taking every
+signal. Venue-idiosyncratic microstructure noise is a nuisance term in the flow signal; averaging
+independent venues reduces it. This lane only **adds a verified feed**. It does not test, tune,
+rank, or shortlist anything.
+
+## 2. Venue decision — evidence, not brand
+
+Metadata-only HEAD probes (`venue3_index_probe*.py`, **0 body bytes received**, verified):
+
+| Candidate | Trades archive | Independent official klines | Verdict |
+|---|---|---|---|
+| **OKX** `static.okx.com` | daily zips, all 4 feeds, HTTP 200 | `candlesticks/daily/...` HTTP 200 | **CHOSEN** |
+| Gate `download.gatedata.org` | monthly, all 4 feeds, 200 | perp 1m 200, **spot 1m 404 for every 2026 month** | rejected (spot unverifiable) |
+| Bitget `img.bitgetimg.com` | 403 both patterns | — | rejected |
+| `download.gateio.org` | DNS does not resolve | — | dead host |
+
+OKX is a top-3 derivatives venue **and** publishes its own candlesticks next to its trades, so the
+trade→minute reconstruction can be checked against an *independent official publication* on all four
+feeds. That is a stronger integrity design than BY4 (which could only compare two trade publications).
+
+**Full census (`venue3_okx_census.py`, 1,944 HEADs = 243 days × 4 feeds × 2 publications):**
+`243/243` present for **all 8 series**, `missing=[]` everywhere, body bytes received **0**.
+
+| Feed | trades bytes (243 d) | candlesticks bytes |
+|---|---:|---:|
+| BTC spot | 1,189,754,593 | 10,936,615 |
+| BTC perp | 4,834,427,062 | 10,492,574 |
+| XRP spot | 242,480,690 | 9,923,351 |
+| XRP perp | 997,248,165 | 7,765,585 |
+| **total** | **7,263,910,510** | **39,118,125** |
+
+## 3. Frozen scope
+
+- Feeds: **BTC spot, BTC perpetual, XRP spot, XRP perpetual** (`BTC-USDT`, `BTC-USDT-SWAP`,
+  `XRP-USDT`, `XRP-USDT-SWAP`).
+- Days: **2026-01-01 … 2026-08-31** (243 days), one month per run. Sealed tail Sep–Nov refused in code.
+- Engine `engine/analyze_locked.py` sha256 `1dc8ca7e…beea6` asserted, never imported for testing.
+- Output: raw 1m kline rows, **exactly `parquet_io.COLS` (11 columns)**, keyed `(asset, market)`.
+- HF: private dataset, isolated prefix `parquet_okx_YYYY-MM` (regex `^parquet_okx_2026-0[1-8]$`)
+  plus `meta/okx_collect_report_YYYY-MM.json`. Canonical `parquet/`, `parquet_july/`,
+  `parquet_bybit_*` are **never** written.
+- Laptop receives **reports/logs only** — zero market-data bytes.
+- `spent_days = []`. No census/screen/challenger touches an OKX byte in this lane.
+
+## 4. Reconstruction (identical semantics to BN4/BY4)
+
+Trades → per-minute partials (`agg_part`) → order-safe merge (`merge_parts`) → exact **1440-minute**
+grid (`day_frame`): empty minutes carry OHLC = previous close and zero volumes; leading empty minutes
+carry the day's first open. Open/close resolved by `(timestamp, global row index)`. These three
+functions are ported **verbatim** from the BY4 collector that already passed 243 days of gates.
+
+## 5. Gates (all fail-closed; a failure writes the report, then aborts)
+
+| Gate | Rule |
+|---|---|
+| **G1** | engine sha256 == frozen constant |
+| **G2** | every day inside teacher window; sealed tail refused without one-shot marker |
+| **G3** | every URL + every redirect host in allowlist; forbidden private/order endpoints refused |
+| **G4** | schema resolved fail-closed; qty>0, price>0, finite; every row inside its UTC day window |
+| **G4b** | taker-side confirmation vs **Binance Vision** (CHECKSUM-verified) pooled over the run window: \|r\| ≥ 0.15 **and** ≥ 80% per-day sign agreement, BTC and XRP must agree in sign |
+| **G5** | exactly 1440 clean minutes × days × 4 feeds |
+| **G6a** | **OFFICIAL CANDLE EXACT**: our reconstruction vs OKX's own published candlesticks, every minute — OHLC rel ≤ 1e-9, volumes rel ≤ 1e-6; minutes absent from the official file must have `trade_count == 0` |
+| **G6b** | **UNIT IDENTITY**: contract multiplier identified from the official base-volume column, must be a single constant across all minutes/days and belong to the pre-registered candidate set |
+| **G6c** | **QUOTE IDENTITY**: Σ(price×size×ctVal) == official quote-volume column, rel ≤ 1e-6 |
+| **G6d** | **SIZE PRE-REG**: every downloaded file's byte count == the census HEAD size sealed in `okx_expected_sizes.json` |
+| **G7** | parquet round-trip bit-exact; rows == days×1440×4 |
+
+### 5.1 The three unknowns, and how evidence (not assumption) resolves them
+
+1. **CSV layout / side encoding / timestamp unit.** Header-name mapping first; if absent, positional
+   inference: the timestamp column must be integral and inside the day window; the side column's
+   values must be a subset of `{buy,sell,0,1,b,s}` (case-insensitive); **the price column is identified
+   by ~100% containment inside the official minute `[low, high]`** (runner-up must be < 50%). Ambiguity
+   → STOP. Numeric side maps are provisional and must pass G4b before any parquet is written.
+2. **Contract units.** OKX SWAP trade size may be in **contracts**, not base coin. The persisted parquet
+   MUST be base-coin denominated like BN4/BY4. `ctVal` is therefore *identified* as the constant ratio
+   between the official base-volume column and our raw size sum, and required to lie in the
+   pre-registered candidate set `{BTC spot 1.0, BTC perp 0.01, XRP spot 1.0, XRP perp 100.0}`.
+   A different value **STOPs the run**; it is never silently adopted (an Amendment would be required).
+3. **Which candle column is contracts / base / quote.** Identified per feed by exact ratio match
+   (raw≈1, base≈ctVal, quote≈Σpx·sz·ctVal), then asserted on every subsequent day.
+
+### 5.2 Diagnostic-first probe (lesson from BY4's six probe cycles)
+
+Probe mode emits, **before any assertion**: zip member names+sizes, raw first lines, field-count
+histogram, candidate column interpretations, timestamp min/max, side value counts, candle header and
+interval histogram, and the full ratio table. The report is written **even when a gate fails**, so a
+single failed probe reveals the entire schema instead of one fact.
+
+## 6. Lineage tier (honest)
+
+`HASHLOCKED_AT_DOWNLOAD+OFFICIAL_CANDLE_EXACT+SIZE_PREREG_MATCH+CROSSVENUE_SIDE_CONFIRM`
+
+Stronger than BY4's tier (independent *official candle* publication vs two trade publications), still
+**below** Binance Vision `LINEAGE_EXACT` because OKX publishes no CHECKSUM files. sha256 is locked at
+download and the expected byte size is pre-registered from the census, but that is not a publisher
+signature. This limitation is recorded in every report.
+
+## 7. What this lane may NOT do
+
+No strategy simulation, no parameter search, no ranking, no promotion, no fee ladder, no touching
+BN4/BY4 spend state, no writing outside `parquet_okx_*`, no auto-retry of a failed month, no cron.
+Cross-venue **correlation for side identification is an integrity check, not a strategy test**, and
+does not change UNSPENT status (same convention the BY4 lane used).
+
+## 8. Execution order
+
+1. Offline unit tests (no network) → 2. pathspec-limited seal commit+push from the isolated worktree
+`payload_venue3` (branch `venue3-okx`; parallel lanes untouched) → 3. **1-day probe, no HF push** →
+4. triage fail-closed → 5. only then 8 monthly runs → 6. independent audit + HF landing check →
+7. ledger + UNSPENT registration.
+
+## 9. Amendments
+
+*(none yet — appended openly if reality contradicts a pre-registered assumption)*

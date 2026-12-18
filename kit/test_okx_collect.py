@@ -1,0 +1,291 @@
+# -*- coding: utf-8 -*-
+"""test_okx_collect.py — OFFLINE unit tests for the OKX OX4 lane. No network, no market data.
+
+Run: python kit/test_okx_collect.py
+Every gate must be shown to FAIL on adversarial input, not just pass on happy input.
+"""
+import os, sys, json, zipfile, tempfile, shutil
+import numpy as np
+import pandas as pd
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import okx_collect as OC
+import seal_guard as SG
+
+CFG = OC.load_cfg()
+DAY = "2026-01-05"
+LO, HI = OC.day_bounds_ms(DAY)
+NMIN = 1300
+TMP = tempfile.mkdtemp(prefix="okx_test_")
+FAILS = []
+N = [0]
+
+
+def check(name, fn):
+    N[0] += 1
+    try:
+        fn()
+        print("  ok  T%02d %s" % (N[0], name))
+    except Exception as e:
+        FAILS.append((name, repr(e)))
+        print("  FAIL T%02d %s -> %r" % (N[0], name, e))
+
+
+def raises(fn, frag):
+    try:
+        fn()
+    except Exception as e:
+        if frag not in str(e):
+            raise AssertionError("wrong error %r (wanted %r)" % (str(e), frag))
+        return
+    raise AssertionError("expected failure containing %r" % frag)
+
+
+def fixture():
+    """Synthetic trades: NMIN traded minutes x 5 prints, then 140 empty minutes."""
+    ts, px, qty, buy = [], [], [], []
+    for m in range(NMIN):
+        for k in range(5):
+            ts.append(LO + m * 60000 + k * 1000)
+            px.append(100.0 + m * 0.01 + k * 0.001)
+            qty.append(1.0 + k)
+            buy.append((m + k) % 2 == 0)
+    t = np.array(ts, dtype="int64"); p = np.array(px); q = np.array(qty); b = np.array(buy)
+    return t, b, q, p
+
+
+T, B, Q, P = fixture()
+PART = OC.agg_part(T, B, Q, P, 0)
+
+
+def candles_from(part, ctval, contract="vol", base="volCcy", quote="volCcyQuote"):
+    d = pd.DataFrame({"o": part["open"], "h": part["hi"], "l": part["lo"], "c": part["close"],
+                      contract: part["vol"], base: part["vol"] * ctval, quote: part["quote"] * ctval})
+    d.index.name = "ts"
+    return d
+
+
+def write_zip(path, df, header=True):
+    csv = df.to_csv(index=(df.index.name == "ts"), header=header)
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr(os.path.basename(path).replace(".zip", ".csv"), csv)
+    return path
+
+
+CAND = candles_from(PART, 0.01)
+CZIP = write_zip(os.path.join(TMP, "candle.zip"), CAND.reset_index())
+
+
+def t_toms():
+    assert OC.to_ms([1767571200000])[0] == 1767571200000
+    assert OC.to_ms([1767571200])[0] == 1767571200000
+    assert OC.to_ms([1767571200000000])[0] == 1767571200000
+    assert OC.to_ms([1767571200000000000])[0] == 1767571200000
+
+
+def t_merge_order():
+    a = OC.agg_part(T[:20], B[:20], Q[:20], P[:20], 0)
+    b = OC.agg_part(T[20:40], B[20:40], Q[20:40], P[20:40], 20)
+    m = OC.merge_parts(a, b)
+    full = OC.agg_part(T[:40], B[:40], Q[:40], P[:40], 0)
+    for c in ("vol", "quote", "n", "tbv", "tbq", "open", "close", "hi", "lo"):
+        assert np.allclose(m[c].to_numpy(), full[c].reindex(m.index).to_numpy()), c
+
+
+def t_grid():
+    df, st = OC.day_frame(PART, DAY)
+    assert len(df) == 1440 and list(df.columns) == OC.COLS
+    assert st["traded_minutes"] == NMIN and st["trades"] == NMIN * 5
+    empty = df.iloc[NMIN + 10]
+    prev = df.iloc[NMIN + 9]
+    assert empty["open"] == empty["high"] == empty["low"] == empty["close"] == prev["close"]
+    assert empty["volume"] == 0 and empty["trade_count"] == 0
+
+
+def t_header():
+    assert OC.looks_like_header(["ts", "o", "h", "l", "c", "vol"])
+    assert not OC.looks_like_header(["1767571200000", "100.0", "2", "buy"])
+    assert not OC.looks_like_header(["a", "b"])
+
+
+def t_read_candles():
+    st = {}
+    c = OC.read_candles(CZIP, DAY, st)
+    assert len(c) == NMIN and st["candle_median_gap_ms"] == 60000.0
+    assert set(["o", "h", "l", "c", "vol", "volccy", "volccyquote"]) <= set(c.columns)
+    assert np.allclose(c["volccy"].to_numpy(), PART["vol"].to_numpy() * 0.01)
+
+
+def t_read_candles_positional():
+    st = {}
+    p = write_zip(os.path.join(TMP, "candle_nohdr.zip"), CAND.reset_index(), header=False)
+    c = OC.read_candles(p, DAY, st)
+    assert len(c) == NMIN and not st["candle_cols"]["has_header"]
+    assert np.allclose(c["o"].to_numpy(), PART["open"].to_numpy())
+
+
+def t_layout_named():
+    ch = pd.DataFrame({"instId": ["BTC-USDT-SWAP"] * len(T), "tradeId": np.arange(len(T)) + 5000000000,
+                       "px": P, "sz": Q, "side": np.where(B, "buy", "sell"), "ts": T})
+    st = {"cfg_price_min": 0.999, "cfg_price_runnerup_max": 0.5}
+    lay = OC.resolve_layout(ch, list(ch.columns), LO, HI, CAND, st)
+    assert lay["layout"] == "name_based" and lay["time"] == 5 and lay["price"] == 2 and lay["qty"] == 3 and lay["side"] == 4
+
+
+def t_layout_positional():
+    ch = pd.DataFrame({0: np.arange(len(T)) + 5000000000, 1: Q, 2: T,
+                       3: np.where(B, "buy", "sell"), 4: P})
+    st = {"cfg_price_min": 0.999, "cfg_price_runnerup_max": 0.5}
+    lay = OC.resolve_layout(ch, None, LO, HI, CAND, st)
+    assert lay["layout"] == "data_driven"
+    assert (lay["time"], lay["price"], lay["qty"], lay["side"]) == (2, 4, 1, 3), lay
+    ev = st["layout_evidence"]
+    assert ev["price_containment"][4] == 1.0 and ev["price_containment"][1] == 0.0
+
+
+def t_layout_ambiguous_price():
+    ch = pd.DataFrame({0: Q, 1: T, 2: np.where(B, "buy", "sell"), 3: P, 4: P * 1.0})
+    st = {"cfg_price_min": 0.999, "cfg_price_runnerup_max": 0.5}
+    raises(lambda: OC.resolve_layout(ch, None, LO, HI, CAND, st), "price column ambiguous")
+
+
+def t_units_contracts():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    assert um["ctval"] == 0.01 and um["base_col"] == "volCcy" and um["quote_col"] == "volCcyQuote"
+    assert um["contract_col"] == "vol"
+    ev = OC.assert_units(CFG, PART, CAND, um, "BTC_perpetual", DAY)
+    assert ev["base"]["spread"] < 1e-9
+
+
+def t_units_spot():
+    c = candles_from(PART, 1.0, contract="vol", base="vol", quote="volCcyQuote")
+    c = c.loc[:, ~c.columns.duplicated()]
+    um = OC.identify_units(CFG, PART, c, "BTC_spot", DAY)
+    assert um["ctval"] == 1.0 and um["base_col"] == "vol" and um["contract_col"] == "vol"
+
+
+def t_units_out_of_candidates():
+    c = candles_from(PART, 0.007)
+    raises(lambda: OC.identify_units(CFG, PART, c, "BTC_perpetual", DAY), "G6b UNIT")
+
+
+def t_units_drift():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    bad = CAND.copy(); bad["volCcy"] = bad["volCcy"] * 1.01
+    raises(lambda: OC.assert_units(CFG, PART, bad, um, "BTC_perpetual", DAY), "UNIT DRIFT")
+
+
+def t_scale():
+    sp = OC.scale_part(PART, 0.01)
+    assert np.allclose(sp["vol"].to_numpy(), PART["vol"].to_numpy() * 0.01)
+    assert np.allclose(sp["tbq"].to_numpy(), PART["tbq"].to_numpy() * 0.01)
+    assert np.allclose(sp["open"].to_numpy(), PART["open"].to_numpy())
+
+
+def _ours():
+    return OC.day_frame(OC.scale_part(PART, 0.01), DAY)[0]
+
+
+def t_candle_exact():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    cs = OC.candle_compare(CFG, _ours(), CAND, um, "t")
+    assert cs["minutes"] == NMIN and cs["absent_minutes"] == 1440 - NMIN
+    assert cs["max_price_rel"] < 1e-12 and cs["max_volume_rel"] < 1e-12
+
+
+def t_candle_shift():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    bad = CAND.copy(); bad.index = bad.index + 60000
+    raises(lambda: OC.candle_compare(CFG, _ours(), bad, um, "t"), "CANDLE")
+
+
+def t_candle_wrong_unit():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    df = OC.day_frame(PART, DAY)[0]          # forgot the ctVal scaling
+    raises(lambda: OC.candle_compare(CFG, df, CAND, um, "t"), "CANDLE VOL")
+
+
+def t_candle_price_corrupt():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    bad = CAND.copy(); bad.iloc[10, bad.columns.get_loc("c")] *= 1.0001
+    raises(lambda: OC.candle_compare(CFG, _ours(), bad, um, "t"), "CANDLE PRICE")
+
+
+def t_candle_invented_minutes():
+    um = OC.identify_units(CFG, PART, CAND, "BTC_perpetual", DAY)
+    bad = CAND.drop(CAND.index[500])
+    raises(lambda: OC.candle_compare(CFG, _ours(), bad, um, "t"), "absent from official")
+
+
+def _ev(r, frac, n=5000):
+    return dict(pooled_pearson_r=r, day_sign_frac=frac, pooled_minutes=n)
+
+
+def t_side_gate():
+    good = {"BTC": _ev(0.42, 1.0), "XRP": _ev(0.31, 0.9)}
+    assert "PASS" in OC.side_gate(CFG, good, False)
+    raises(lambda: OC.side_gate(CFG, {"BTC": _ev(0.05, 1.0), "XRP": _ev(0.31, 1.0)}, False), "pooled |r|")
+    raises(lambda: OC.side_gate(CFG, {"BTC": _ev(0.42, 0.5), "XRP": _ev(0.31, 1.0)}, False), "day sign")
+    raises(lambda: OC.side_gate(CFG, {"BTC": _ev(0.42, 1.0), "XRP": _ev(-0.31, 1.0)}, False), "signs disagree")
+    raises(lambda: OC.side_gate(CFG, {"BTC": _ev(-0.42, 1.0), "XRP": _ev(-0.31, 1.0)}, False), "signs disagree")
+
+
+def t_flip():
+    p = PART.copy()
+    d = {("BTC", "perpetual"): p}
+    OC.flip_parts(d)
+    assert np.allclose(d[("BTC", "perpetual")]["tbv"].to_numpy(), (PART["vol"] - PART["tbv"]).to_numpy())
+    assert np.allclose(d[("BTC", "perpetual")]["tbq"].to_numpy(), (PART["quote"] - PART["tbq"]).to_numpy())
+
+
+def t_scope():
+    assert SG.assert_day("2026-08-31", None, CFG)["cls"] == "teacher"
+    raises(lambda: SG.assert_day("2026-09-01", None, CFG), "SEALED TAIL REFUSED")
+    raises(lambda: SG.assert_day("2026-12-01", None, CFG), "DAY OUT OF RANGE")
+    assert CFG["spent_days"] == [] and CFG["zero_strategy_tests"] is True
+
+
+def t_hosts():
+    assert SG.assert_host("https://static.okx.com/cdn/okex/traderecords/trades/daily/20260101/X.zip", CFG)
+    assert SG.assert_host("https://data.binance.vision/data/spot/monthly/klines/X/1m/X.zip", CFG)
+    raises(lambda: SG.assert_host("https://public.bybit.com/x", CFG), "HOST NOT ALLOWED")
+    raises(lambda: SG.assert_host("https://www.okx.com/api/v5/trade/order", CFG), "FORBIDDEN ENDPOINT")
+
+
+def t_size_gate():
+    orig = OC.download
+    try:
+        OC.download = lambda url, dest, cfg: dict(url=url, bytes=100, sha256="x")
+        assert OC.fetch("https://static.okx.com/a.zip", "d", CFG, expect=100)["size_prereg"] == "MATCH"
+        raises(lambda: OC.fetch("https://static.okx.com/a.zip", "d", CFG, expect=101), "G6d SIZE MISMATCH")
+    finally:
+        OC.download = orig
+
+
+def t_engine_and_sizes():
+    assert SG.assert_engine(OC.ENGINE, CFG) == CFG["engine_sha256"]
+    sizes = OC.load_sizes(CFG)
+    assert len(sizes) == 4
+    for fk, kinds in sizes.items():
+        assert set(kinds) == {"trades", "candlesticks"}
+        for kind, per_day in kinds.items():
+            assert len(per_day) == 243, (fk, kind, len(per_day))
+            assert all(int(v) > 0 for v in per_day.values())
+
+
+def main():
+    print("OFFLINE OKX TESTS (no network)")
+    for name, fn in sorted(globals().items()):
+        if name.startswith("t_") and callable(fn):
+            check(name[2:], fn)
+    shutil.rmtree(TMP, ignore_errors=True)
+    print("%d/%d passed" % (N[0] - len(FAILS), N[0]))
+    if FAILS:
+        for n, e in FAILS:
+            print("FAILED %s: %s" % (n, e))
+        raise SystemExit(1)
+    print("ALL OKX OFFLINE TESTS PASS")
+
+
+if __name__ == "__main__":
+    main()
