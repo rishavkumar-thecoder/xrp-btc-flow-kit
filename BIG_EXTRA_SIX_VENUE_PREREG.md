@@ -87,3 +87,11 @@ The full result JSON stores one aggregate and 243 daily rows per configuration b
 - tradeprobe exports one day first; audit exports full Jan–Aug. Parquet only; no changes to canonical HF data or prior result artifacts.
 
 This is diagnostic instrumentation, not a strategy modification. R4/R5 rows are fixed-entry OHLC exit proxies, and the same trade idea appears under multiple exit variants by design.
+
+## R4 — Trade-ledger reconciliation at daily granularity
+
+The first 243-day pooled ledger export replayed the 306 configurations but stopped on a cumulative gross difference of 0.04 bps for one row. This came from summing 3-decimal trade PnLs across all days and comparing directly with a production aggregate formed from 2-decimal daily totals. The trade count matched; no ledger was accepted.
+
+The collector now validates every configuration-day pair individually: exact trade count and rounded daily gross (0.011-bps tolerance), then verifies the sum of the packed daily gross values matches the packed aggregate. This is stricter and more informative than a single aggregate comparison; it does not widen tolerance or modify strategy behavior.
+
+Failed pooled audit attempt: run 50370307949. Re-dispatch after this change is required for both pooled and Binance-only ledgers.
