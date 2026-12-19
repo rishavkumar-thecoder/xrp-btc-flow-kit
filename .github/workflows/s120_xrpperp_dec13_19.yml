@@ -1,0 +1,210 @@
+name: s120-xrpperp-dec13-19
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval_dec:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow
+      - name: Download Dec 13-19 2026 Binance XRPUSDT perp 1m + evaluate locked W120 K5 TH10 SL60 MH0 + trade-by-trade compounding
+        run: |
+          python - << 'PY'
+          import datetime, io, json, os, sys, urllib.request, zipfile
+          import numpy as np, pandas as pd
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+          # Include Dec 12 as warmup day (not traded) so W=120 is warm at Dec 13 00:00 UTC
+          all_days = ["2026-12-12", "2026-12-13", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17", "2026-12-18"]
+          base_url = "https://data.binance.vision/data/futures/um/daily/klines/XRPUSDT/1m"
+
+          frames = []
+          avail_days = []
+          for d in all_days:
+              url = f"{base_url}/XRPUSDT-1m-{d}.zip"
+              try:
+                  req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+                  with urllib.request.urlopen(req, timeout=30) as resp:
+                      raw = resp.read()
+                  with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                      cname = [n for n in zf.namelist() if n.endswith(".csv")][0]
+                      with zf.open(cname) as f:
+                          first = f.readline().decode("utf-8", errors="ignore").strip()
+                          f.seek(0)
+                          has_hdr = not first.split(",")[0].strip().isdigit()
+                          df = pd.read_csv(
+                              f,
+                              header=0 if has_hdr else None,
+                              usecols=[0, 1, 2, 3, 4, 7, 10],
+                              names=["open_time_ms", "open", "high", "low", "close",
+                                     "quote_volume", "taker_buy_quote_volume"],
+                          )
+                  df["open_time_ms"] = pd.to_numeric(df["open_time_ms"], errors="coerce").astype("int64")
+                  for c in ["open", "high", "low", "close", "quote_volume", "taker_buy_quote_volume"]:
+                      df[c] = pd.to_numeric(df[c], errors="coerce")
+                  frames.append(df)
+                  avail_days.append(d)
+                  print(f"VISION OK {d}: rows={len(df)}", flush=True)
+              except Exception as e:
+                  print(f"VISION SKIP {d}: {e}", flush=True)
+
+          # Try partial Dec 19 UTC via Binance Futures public REST API
+          dec19_rows = 0
+          try:
+              t0 = int(datetime.datetime(2026, 12, 19, 0, 0, tzinfo=datetime.timezone.utc).timestamp() * 1000)
+              url = f"https://fapi.binance.com/fapi/v1/klines?symbol=XRPUSDT&interval=1m&startTime={t0}&limit=1000"
+              req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  k = json.loads(resp.read().decode("utf-8"))
+              if k:
+                  df19 = pd.DataFrame([{
+                      "open_time_ms": int(x[0]),
+                      "open": float(x[1]), "high": float(x[2]), "low": float(x[3]), "close": float(x[4]),
+                      "quote_volume": float(x[7]), "taker_buy_quote_volume": float(x[10]),
+                  } for x in k])
+                  frames.append(df19)
+                  avail_days.append("2026-12-19")
+                  dec19_rows = len(df19)
+                  print(f"REST OK 2026-12-19: rows={dec19_rows}", flush=True)
+          except Exception as e:
+              print(f"REST SKIP 2026-12-19: {e}", flush=True)
+
+          xrp = pd.concat(frames, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+
+          day_ts = []
+          for d in avail_days:
+              dt = datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+              t0 = int(dt.timestamp() * 1000)
+              day_ts.append(t0 + np.arange(1440, dtype="int64") * 60_000)
+          grid_ts = np.concatenate(day_ts)
+          ts_idx = pd.Index(grid_ts, name="open_time_ms")
+          ref = xrp.set_index("open_time_ms").reindex(ts_idx)
+
+          O = ref["open"].to_numpy(dtype=np.float64)
+          H = ref["high"].to_numpy(dtype=np.float64)
+          L = ref["low"].to_numpy(dtype=np.float64)
+          C = ref["close"].to_numpy(dtype=np.float64)
+          qv = np.nan_to_num(ref["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbq = np.nan_to_num(ref["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+
+          buy = tbq[:, None]
+          sell = np.maximum(0.0, qv - tbq)[:, None]
+
+          rat = A.ratio(buy, sell, 120)
+          chg = A.lagdiff(rat, 5)[:, 0]
+          dn = chg <= -0.10
+          up = chg >= 0.10
+          fdn = dn & (~np.concatenate([[False], dn[:-1]]))
+          fup = up & (~np.concatenate([[False], up[:-1]]))
+
+          def sim_detailed(side=0, sl_bps=60.0, min_hold=0):
+              init_frac = sl_bps / 1e4
+              trades = []
+              for i, d in enumerate(avail_days):
+                  if d < "2026-12-13":
+                      continue
+                  lo, hi = i * 1440, (i + 1) * 1440
+                  t = lo
+                  while t < hi - 1:
+                      s = 0
+                      if fdn[t] and side != 1:
+                          s = -1
+                      elif fup[t] and side != -1:
+                          s = 1
+                      if s == 0:
+                          t += 1
+                          continue
+                      e = t + 1
+                      ep = O[e]
+                      if not (np.isfinite(ep) and ep > 0):
+                          t += 1
+                          continue
+                      sp = ep * (1.0 + init_frac) if s == -1 else ep * (1.0 - init_frac)
+                      ex = up if s == -1 else dn
+                      xb = hi - 1
+                      # Use last finite close if partial day
+                      last_fin = np.where(np.isfinite(C[e:hi]))[0]
+                      if len(last_fin) == 0:
+                          t += 1
+                          continue
+                      last_idx = e + int(last_fin[-1])
+                      xp = C[last_idx]
+                      reason = "eod"
+                      xb = last_idx
+                      j = e
+                      mh_bar = e + min_hold
+                      while j <= last_idx:
+                          if not np.isfinite(O[j]):
+                              j += 1
+                              continue
+                          if s == -1 and H[j] >= sp:
+                              xp = sp if sp > O[j] else O[j]
+                              xb = j; reason = "stop"; break
+                          if s == 1 and L[j] <= sp:
+                              xp = sp if sp < O[j] else O[j]
+                              xb = j; reason = "stop"; break
+                          if j >= mh_bar and j < last_idx and ex[j] and np.isfinite(O[j + 1]):
+                              xp = O[j + 1]; xb = j + 1; reason = "sig"; break
+                          j += 1
+                      g = float(s * (xp - ep) / ep * 1e4)
+                      et = datetime.datetime.fromtimestamp(grid_ts[e] / 1000, tz=datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+                      xt = datetime.datetime.fromtimestamp(grid_ts[xb] / 1000, tz=datetime.timezone.utc).strftime("%Y-%m-%d %H:%M")
+                      trades.append({
+                          "day": d, "side": "LONG" if s == 1 else "SHORT",
+                          "entry_utc": et, "exit_utc": xt,
+                          "entry_px": round(float(ep), 5), "exit_px": round(float(xp), 5),
+                          "hold_m": int(xb - e), "reason": reason,
+                          "gross_bps": round(g, 2),
+                          "net13_bps": round(g - 2.6, 2),
+                          "net50_bps": round(g - 10.0, 2),
+                      })
+                      t = xb
+              return trades
+
+          def compound(trades, lev, fee_bps):
+              eq = 100.0
+              for tr in trades:
+                  r = lev * ((tr["gross_bps"] - fee_bps) / 10000.0)
+                  eq = max(0.0, eq * (1.0 + r))
+              return round(eq, 2)
+
+          trades_both = sim_detailed(0, 60.0, 0)
+          out = {
+              "days_evaluated": [d for d in avail_days if d >= "2026-12-13"],
+              "dec19_partial_rows": dec19_rows,
+              "trade_count": len(trades_both),
+              "gross_total_bps": round(sum(t["gross_bps"] for t in trades_both), 2),
+              "net13_total_bps": round(sum(t["net13_bps"] for t in trades_both), 2),
+              "net50_total_bps": round(sum(t["net50_bps"] for t in trades_both), 2),
+              "compounded_100": {
+                  "1x_net13": compound(trades_both, 1, 2.6),
+                  "5x_net13": compound(trades_both, 5, 2.6),
+                  "1x_net50": compound(trades_both, 1, 10.0),
+                  "5x_net50": compound(trades_both, 5, 10.0),
+              },
+              "trades": trades_both,
+          }
+          os.makedirs("out_dec13_19", exist_ok=True)
+          with open("out_dec13_19/s120_xrpperp_dec13_19_summary.json", "w") as f:
+              json.dump(out, f, indent=2)
+          print(json.dumps({k: v for k, v in out.items() if k != "trades"}, indent=2), flush=True)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s120-xrpperp-dec13-19-results
+          path: out_dec13_19/
+          retention-days: 14
