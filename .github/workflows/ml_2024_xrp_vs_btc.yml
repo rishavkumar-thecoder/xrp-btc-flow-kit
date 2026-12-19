@@ -1,0 +1,162 @@
+name: ml-2024-xrp-vs-btc
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  eval_ml_2024:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow scikit-learn
+      - name: Download cached 2024 XRP-perp artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: "50393754248"
+          github-token: ${{ github.token }}
+          name: s120-xrpperp-2024-results
+          path: cache_2024
+      - name: Run expanding walk-forward ML ablation (2024 only, XRP-only vs XRP+BTC)
+        run: |
+          python - << 'PY'
+          import calendar, datetime, io, json, os, sys, urllib.request, zipfile
+          import numpy as np, pandas as pd
+          from sklearn.linear_model import LogisticRegression
+          from sklearn.ensemble import GradientBoostingClassifier
+          from sklearn.preprocessing import StandardScaler
+          from sklearn.pipeline import make_pipeline
+          from sklearn.metrics import roc_auc_score, brier_score_loss
+
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+
+          months = [f"2024-{m:02d}" for m in range(1, 13)]
+          all_days = [f"2024-{m:02d}-{d:02d}" for m in range(1, 13) for d in range(1, calendar.monthrange(2024, m)[1] + 1)]
+          grid_ts = np.concatenate([int(datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc).timestamp() * 1000) + np.arange(1440, dtype="int64") * 60_000 for d in all_days])
+          ts_idx = pd.Index(grid_ts, name="open_time_ms")
+
+          xrp = pd.read_parquet("cache_2024/xrpperp_2024_1m.parquet").sort_values("open_time_ms").drop_duplicates("open_time_ms").set_index("open_time_ms").reindex(ts_idx)
+
+          btc_frames = []
+          for ym in months:
+              url = f"https://data.binance.vision/data/futures/um/monthly/klines/BTCUSDT/1m/BTCUSDT-1m-{ym}.zip"
+              raw = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=60).read()
+              with zipfile.ZipFile(io.BytesIO(raw)) as zf:
+                  cn = [nm for nm in zf.namelist() if nm.endswith(".csv")][0]
+                  with zf.open(cn) as f:
+                      first = f.readline().decode("utf-8", errors="ignore").strip(); f.seek(0)
+                      df = pd.read_csv(f, header=0 if not first.split(",")[0].strip().isdigit() else None, usecols=[0,1,2,3,4,7,10],
+                                       names=["open_time_ms","open","high","low","close","quote_volume","taker_buy_quote_volume"])
+              df["open_time_ms"] = pd.to_numeric(df["open_time_ms"], errors="coerce").astype("int64")
+              for c in ["open","high","low","close","quote_volume","taker_buy_quote_volume"]:
+                  df[c] = pd.to_numeric(df[c], errors="coerce")
+              btc_frames.append(df)
+          btc = pd.concat(btc_frames, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms").set_index("open_time_ms").reindex(ts_idx)
+
+          O, H, L, C = (xrp[k].to_numpy(dtype=np.float64) for k in ["open","high","low","close"])
+          qv = np.nan_to_num(xrp["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbq = np.nan_to_num(xrp["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          Cb = btc["close"].to_numpy(dtype=np.float64)
+          qvb = np.nan_to_num(btc["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+          tbqb = np.nan_to_num(btc["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+
+          chg_x = A.lagdiff(A.ratio(tbq[:,None], np.maximum(0.0, qv-tbq)[:,None], 120), 5)[:,0]
+          chg_b = A.lagdiff(A.ratio(tbqb[:,None], np.maximum(0.0, qvb-tbqb)[:,None], 120), 5)[:,0]
+          dn, up = chg_x <= -0.10, chg_x >= 0.10
+          fdn, fup = dn & (~np.concatenate([[False], dn[:-1]])), up & (~np.concatenate([[False], up[:-1]]))
+
+          cx, hx, lx, qx, cb = pd.Series(C), pd.Series(H), pd.Series(L), pd.Series(qv), pd.Series(Cb)
+          ret_120 = ((cx - cx.shift(120)) / cx.shift(120)).to_numpy(dtype=np.float64)
+          ret_1440 = ((cx - cx.shift(1440)) / cx.shift(1440)).to_numpy(dtype=np.float64)
+          r1 = cx.pct_change()
+          v120 = r1.rolling(120, min_periods=30).std().to_numpy(dtype=np.float64)
+          v1440 = r1.rolling(1440, min_periods=120).std().to_numpy(dtype=np.float64)
+          vr = np.where(v1440 > 0, v120 / v1440, 1.0)
+          h5, l5 = hx.rolling(5, min_periods=1).max().to_numpy(dtype=np.float64), lx.rolling(5, min_periods=1).min().to_numpy(dtype=np.float64)
+          with np.errstate(divide="ignore", invalid="ignore"):
+              cp5 = np.where((h5-l5) > 0, (C-l5)/(h5-l5), 0.5)
+              qm, qs = qx.rolling(1440,120).mean().to_numpy(), qx.rolling(1440,120).std().to_numpy()
+              qv_z = np.where(qs > 0, (qv - qm) / qs, 0.0)
+          bret_120 = ((cb - cb.shift(120)) / cb.shift(120)).to_numpy(dtype=np.float64)
+          bret_1440 = ((cb - cb.shift(1440)) / cb.shift(1440)).to_numpy(dtype=np.float64)
+          cl = lambda v: float(v) if np.isfinite(v) else 0.0
+
+          rows, init_frac = [], 60.0 / 1e4
+          for i, d in enumerate(all_days):
+              lo, hi = i*1440, (i+1)*1440
+              t = lo
+              while t < hi - 1:
+                  s = -1 if fdn[t] else (1 if fup[t] else 0)
+                  if s == 0: t += 1; continue
+                  e = t + 1; ep = O[e]
+                  if not (np.isfinite(ep) and ep > 0): t += 1; continue
+                  sp = ep*(1+init_frac) if s==-1 else ep*(1-init_frac)
+                  ex = up if s==-1 else dn
+                  xb, xp, rs, j = hi-1, (C[hi-1] if np.isfinite(C[hi-1]) else ep), False, e
+                  while j < hi:
+                      if not np.isfinite(O[j]): j += 1; continue
+                      if s==-1 and H[j]>=sp: xp = sp if sp>O[j] else O[j]; xb=j; rs=True; break
+                      if s==1 and L[j]<=sp: xp = sp if sp<O[j] else O[j]; xb=j; rs=True; break
+                      if j < hi-1 and ex[j] and np.isfinite(O[j+1]): xp = O[j+1]; xb=j+1; break
+                      j += 1
+                  g = float(s*(xp-ep)/ep*1e4)
+                  rows.append(dict(month=d[:7], m_idx=int(d[5:7]), gross=g, net13=g-2.6, net50=g-10.0, y=int(g-2.6>0), stop=int(rs),
+                      x_ret120_s=cl(s*ret_120[t]), x_ret1440_s=cl(s*ret_1440[t]), x_vol120=cl(v120[t]), x_vol_ratio=cl(vr[t]),
+                      x_cp5_s=cl((cp5[t]-0.5)*s), x_qv_z=cl(qv_z[t]), x_abs_chg=cl(abs(chg_x[t])),
+                      b_ret120_s=cl(s*bret_120[t]), b_ret1440_s=cl(s*bret_1440[t]), xb_chg_div_s=cl(s*(chg_x[t]-chg_b[t]))))
+                  t = xb
+
+          tdf = pd.DataFrame(rows)
+          XRP_C = ["x_ret120_s","x_ret1440_s","x_vol120","x_vol_ratio","x_cp5_s","x_qv_z","x_abs_chg"]
+          ALL_C = XRP_C + ["b_ret120_s","b_ret1440_s","xb_chg_div_s"]
+
+          def stats(sub, lbl):
+              if len(sub)==0: return dict(label=lbl, trades=0, wr=0.0, gross=0.0, g_tr=0.0, net13=0.0, net50=0.0, ex_bt=0.0, stop_rate=0.0, mo_pos=0)
+              n13 = sub["net13"].to_numpy()
+              return dict(label=lbl, trades=int(len(sub)), wr=round(float(np.mean(n13>0)),4), gross=round(float(sub["gross"].sum()),2),
+                          g_tr=round(float(sub["gross"].mean()),2), net13=round(float(n13.sum()),2), net50=round(float(sub["net50"].sum()),2),
+                          ex_bt=round(float(n13.sum()-np.max(n13)),2), stop_rate=round(float(sub["stop"].mean()),4),
+                          mo_pos=int((sub.groupby("month")["net13"].sum()>0).sum()))
+
+          oos = tdf[tdf["m_idx"]>=4].copy()
+          out = {"oos_window": "2024-04..2024-12 (expanding train from 2024-01)", "total_2024_trades": int(len(tdf)), "oos_base": stats(oos, "unfiltered_base"), "models": {}}
+
+          for fn, cols in [("xrp_only", XRP_C), ("xrp_plus_btc", ALL_C)]:
+              for kind in ["logreg_l2", "gbdt_d2"]:
+                  preds, trues, n13s, kept = [], [], [], []
+                  for m in range(4, 13):
+                      tr, te = tdf[tdf["m_idx"]<m], tdf[tdf["m_idx"]==m]
+                      if len(te)==0: continue
+                      mdl = make_pipeline(StandardScaler(), LogisticRegression(C=0.5, max_iter=500, random_state=42)) if kind=="logreg_l2" else GradientBoostingClassifier(max_depth=2, n_estimators=40, learning_rate=0.05, min_samples_leaf=10, random_state=42)
+                      mdl.fit(tr[cols].to_numpy(), tr["y"].to_numpy())
+                      p = mdl.predict_proba(te[cols].to_numpy())[:,1]
+                      bp = float(tr["y"].mean())
+                      preds.extend(p.tolist()); trues.extend(te["y"].tolist()); n13s.extend(te["net13"].tolist())
+                      kept.extend([i for i, pi in zip(te.index.tolist(), p.tolist()) if pi >= bp])
+                  st = stats(tdf.loc[kept], f"{fn}__{kind}")
+                  st.update(roc_auc=round(float(roc_auc_score(trues, preds)),4), brier=round(float(brier_score_loss(trues, preds)),4),
+                            prob_net13_corr=round(float(np.corrcoef(preds, n13s)[0,1]),4), kept_pct=round(100.0*len(kept)/len(oos),1))
+                  out["models"][f"{fn}__{kind}"] = st
+                  print(json.dumps(st), flush=True)
+
+          os.makedirs("out_ml_2024", exist_ok=True)
+          json.dump(out, open("out_ml_2024/ml_2024_xrp_vs_btc_summary.json", "w"), indent=2)
+          print("SAVED out_ml_2024/ml_2024_xrp_vs_btc_summary.json", flush=True)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ml-2024-xrp-vs-btc-results
+          path: out_ml_2024/
+          retention-days: 14
