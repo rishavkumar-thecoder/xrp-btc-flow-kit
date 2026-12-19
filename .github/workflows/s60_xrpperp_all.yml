@@ -1,0 +1,240 @@
+name: s60-xrpperp-all
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  eval_w60:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install deps
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3" pyarrow huggingface_hub
+      - name: Download cached 2023 XRP-perp artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: "50399642620"
+          github-token: ${{ github.token }}
+          name: s120-xrpperp-2023-results
+          path: cache_2023
+      - name: Download cached 2024 XRP-perp artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: "50393754248"
+          github-token: ${{ github.token }}
+          name: s120-xrpperp-2024-results
+          path: cache_2024
+      - name: Download cached 2025 XRP-perp artifact
+        uses: actions/download-artifact@v4
+        with:
+          run-id: "50392267058"
+          github-token: ${{ github.token }}
+          name: s120-xrpperp-2025-results
+          path: cache_2025
+      - name: Download cached Oct-Nov 2026 Binance artifacts
+        uses: actions/download-artifact@v4
+        with:
+          run-id: "50371154209"
+          github-token: ${{ github.token }}
+          pattern: oos-pq-binance-*
+          path: cache_octnov
+          merge-multiple: false
+      - name: Evaluate W=60, K=5, TH=0.10, SL=60, MH=0 across 2023-2026 (Sept 2026 sealed)
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET_REPO: rishavkumar/xrp-btc-flow
+        run: |
+          python - << 'PY'
+          import calendar, datetime, json, os, sys
+          import numpy as np, pandas as pd
+          from huggingface_hub import hf_hub_download
+
+          sys.path.insert(0, "kit")
+          import seal_guard as SG
+
+          A = SG.load_engine(os.path.join("engine", "analyze_locked.py"))
+
+          def build_grid(months):
+              all_days = []
+              for ym in months:
+                  y, m = int(ym[:4]), int(ym[5:7])
+                  for d in range(1, calendar.monthrange(y, m)[1] + 1):
+                      all_days.append(f"{y:04d}-{m:02d}-{d:02d}")
+              day_ts = []
+              for d in all_days:
+                  dt = datetime.datetime.strptime(d, "%Y-%m-%d").replace(tzinfo=datetime.timezone.utc)
+                  t0 = int(dt.timestamp() * 1000)
+                  day_ts.append(t0 + np.arange(1440, dtype="int64") * 60_000)
+              return all_days, np.concatenate(day_ts)
+
+          def load_year(year, path):
+              months = [f"{year}-{m:02d}" for m in range(1, 13)]
+              all_days, grid_ts = build_grid(months)
+              df = pd.read_parquet(path).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+              ref = df.set_index("open_time_ms").reindex(pd.Index(grid_ts, name="open_time_ms"))
+              return months, all_days, ref
+
+          def load_2026_jan_aug():
+              repo = os.environ["HF_DATASET_REPO"]
+              tok = os.environ["HF_TOKEN"]
+              months = [f"2026-{m:02d}" for m in range(1, 9)]
+              BN_PREFIX = {
+                  "2026-01": "parquet_2026-01", "2026-02": "parquet_2026-02",
+                  "2026-03": "parquet_2026-03", "2026-04": "parquet_2026-04",
+                  "2026-05": "parquet_2026-05", "2026-06": "parquet_2026-06",
+                  "2026-07": "parquet_july", "2026-08": "parquet",
+              }
+              parts = []
+              for ym in months:
+                  fp = hf_hub_download(repo_id=repo, filename=f"{BN_PREFIX[ym]}/flow_{ym}.parquet",
+                                       repo_type="dataset", token=tok)
+                  df = pd.read_parquet(fp)
+                  parts.append(df[(df["asset"] == "XRP") & (df["market"] == "perpetual")].copy())
+              xrp = pd.concat(parts, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+              all_days, grid_ts = build_grid(months)
+              ref = xrp.set_index("open_time_ms").reindex(pd.Index(grid_ts, name="open_time_ms"))
+              return months, all_days, ref
+
+          def load_2026_oct_nov():
+              months = ["2026-10", "2026-11"]
+              parts = []
+              for ym in months:
+                  fp = os.path.join("cache_octnov", f"oos-pq-binance-{ym}", f"flow_{ym}.parquet")
+                  df = pd.read_parquet(fp)
+                  parts.append(df[(df["asset"] == "XRP") & (df["market"] == "perpetual")].copy())
+              xrp = pd.concat(parts, ignore_index=True).sort_values("open_time_ms").drop_duplicates("open_time_ms")
+              all_days, grid_ts = build_grid(months)
+              ref = xrp.set_index("open_time_ms").reindex(pd.Index(grid_ts, name="open_time_ms"))
+              return months, all_days, ref
+
+          def eval_w60(label, months, all_days, ref):
+              O = ref["open"].to_numpy(dtype=np.float64)
+              H = ref["high"].to_numpy(dtype=np.float64)
+              L = ref["low"].to_numpy(dtype=np.float64)
+              C = ref["close"].to_numpy(dtype=np.float64)
+              qv = np.nan_to_num(ref["quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+              tbq = np.nan_to_num(ref["taker_buy_quote_volume"].to_numpy(dtype=np.float64), nan=0.0)
+              buy = tbq[:, None]
+              sell = np.maximum(0.0, qv - tbq)[:, None]
+
+              W, K, TH, SL, MH = 60, 5, 0.10, 60.0, 0
+              rat = A.ratio(buy, sell, W)
+              chg = A.lagdiff(rat, K)[:, 0]
+              dn = chg <= -TH
+              up = chg >= TH
+              fdn = dn & (~np.concatenate([[False], dn[:-1]]))
+              fup = up & (~np.concatenate([[False], up[:-1]]))
+
+              n_days = len(all_days)
+              ym_to_idx = {ym: i for i, ym in enumerate(months)}
+              dm_arr = np.array([ym_to_idx[d[:7]] for d in all_days], dtype=np.int32)
+              n_mo = len(months)
+              init_frac = SL / 1e4
+
+              def sim(side=0):
+                  tg, td, th = [], [], []
+                  stops = 0
+                  for i in range(n_days):
+                      lo, hi = i * 1440, (i + 1) * 1440
+                      t = lo
+                      while t < hi - 1:
+                          s = 0
+                          if fdn[t] and side != 1:
+                              s = -1
+                          elif fup[t] and side != -1:
+                              s = 1
+                          if s == 0:
+                              t += 1
+                              continue
+                          e = t + 1
+                          ep = O[e]
+                          if not (np.isfinite(ep) and ep > 0):
+                              t += 1
+                              continue
+                          sp = ep * (1.0 + init_frac) if s == -1 else ep * (1.0 - init_frac)
+                          ex = up if s == -1 else dn
+                          xb = hi - 1
+                          xp = C[hi - 1] if np.isfinite(C[hi - 1]) else ep
+                          rs = False
+                          j = e
+                          mh_bar = e + MH
+                          while j < hi:
+                              if not np.isfinite(O[j]):
+                                  j += 1
+                                  continue
+                              if s == -1 and H[j] >= sp:
+                                  xp = sp if sp > O[j] else O[j]
+                                  xb = j; rs = True; break
+                              if s == 1 and L[j] <= sp:
+                                  xp = sp if sp < O[j] else O[j]
+                                  xb = j; rs = True; break
+                              if j >= mh_bar and j < hi - 1 and ex[j] and np.isfinite(O[j + 1]):
+                                  xp = O[j + 1]; xb = j + 1; break
+                              j += 1
+                          tg.append(s * (xp - ep) / ep * 1e4)
+                          td.append(i)
+                          th.append(xb - e)
+                          if rs: stops += 1
+                          t = xb
+                  tr_n = len(tg)
+                  ga = np.array(tg, dtype=np.float64)
+                  n13 = ga - 2.6
+                  n50 = ga - 10.0
+                  da = np.zeros(n_days, dtype=np.float64)
+                  np.add.at(da, np.array(td, dtype=np.int32), n13)
+                  cum = np.cumsum(da)
+                  peak = np.maximum.accumulate(np.concatenate([[0.0], cum]))[1:]
+                  dd = float(np.max(peak - cum))
+                  sd = float(np.std(da, ddof=1))
+                  sh = float((np.mean(da) / sd) * np.sqrt(365.0)) if sd > 0 else 0.0
+                  ms = np.zeros(n_mo, dtype=np.float64)
+                  np.add.at(ms, dm_arr, da)
+                  nt = float(n13.sum())
+                  return dict(
+                      trades=tr_n, stops=stops, stop_rate=round(stops / tr_n, 4) if tr_n else 0.0,
+                      avg_hold=round(float(np.mean(th)), 1) if tr_n else 0.0,
+                      wr=round(float(np.mean(n13 > 0)), 4) if tr_n else 0.0,
+                      gross=round(float(ga.sum()), 2),
+                      gross_per_tr=round(float(ga.mean()), 2) if tr_n else 0.0,
+                      net13=round(nt, 2),
+                      net50=round(float(n50.sum()), 2),
+                      ex_bt=round(nt - float(n13.max()), 2) if tr_n else 0.0,
+                      dd=round(dd, 2),
+                      sharpe=round(sh, 2),
+                      mo_pos=int(np.sum(ms > 0)), n_mo=n_mo,
+                  )
+
+              res_b = sim(0)
+              print(f"{label:12s} | tr={res_b['trades']:4d} wr={res_b['wr']*100:4.1f}% g/tr={res_b['gross_per_tr']:6.2f} n13={res_b['net13']:9.2f} n50={res_b['net50']:9.2f} exBT={res_b['ex_bt']:9.2f} Sh={res_b['sharpe']:5.2f} mo={res_b['mo_pos']}/{n_mo}", flush=True)
+              return {"label": label, "days": n_days, "both": res_b, "long": sim(1), "short": sim(-1)}
+
+          datasets = [
+              ("2023_full",    *load_year(2023, "cache_2023/xrpperp_2023_1m.parquet")),
+              ("2024_full",    *load_year(2024, "cache_2024/xrpperp_2024_1m.parquet")),
+              ("2025_full",    *load_year(2025, "cache_2025/xrpperp_2025_1m.parquet")),
+              ("2026_jan_aug", *load_2026_jan_aug()),
+              ("2026_oct_nov", *load_2026_oct_nov()),
+          ]
+          results = {"spec": "W=60, K=5, TH=0.10, SL=60, MH=0 (Binance XRP-perp)", "datasets": []}
+          for lbl, months, all_days, ref in datasets:
+              results["datasets"].append(eval_w60(lbl, months, all_days, ref))
+          os.makedirs("out_w60", exist_ok=True)
+          with open("out_w60/s60_xrpperp_all_summary.json", "w") as f:
+              json.dump(results, f, indent=2)
+          print("SAVED out_w60/s60_xrpperp_all_summary.json", flush=True)
+          PY
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: s60-xrpperp-all-results
+          path: out_w60/
+          retention-days: 14
