@@ -1,0 +1,22 @@
+name: test-qh-imb-xrp-tk10
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "test_qh_imb_xrp.py"
+      - ".github/workflows/test_qh_imb_xrp.yml"
+
+jobs:
+  run-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --quiet "numpy<3" "pandas<3"
+      - name: Run quarter-hour imbalance test
+        run: python -u test_qh_imb_xrp.py
