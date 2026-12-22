@@ -1,0 +1,51 @@
+name: comp-2024-frozen-test
+
+on:
+  workflow_dispatch:
+    inputs:
+      year:
+        description: "Year to test (frozen Jan-Apr 2023 params)"
+        required: true
+        default: "2024"
+      with_i1:
+        description: "Also download daily bookDepth and test COMP_4F benchmark"
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  run-frozen-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3"
+
+      - name: Run frozen COMP_3F / COMP_4F test
+        run: |
+          mkdir -p results_${{ inputs.year }}
+          if [ "${{ inputs.with_i1 }}" = "true" ]; then
+            python comp_2024_cloud_test.py --year "${{ inputs.year }}" --out-dir results_${{ inputs.year }} | tee results_${{ inputs.year }}/console_report.txt
+          else
+            python comp_2024_cloud_test.py --year "${{ inputs.year }}" --no-i1 --out-dir results_${{ inputs.year }} | tee results_${{ inputs.year }}/console_report.txt
+          fi
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comp-test-${{ inputs.year }}
+          path: results_${{ inputs.year }}/
+          retention-days: 30
