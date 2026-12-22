@@ -1,6 +1,11 @@
 name: comp-2024-frozen-test
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - comp_2024_cloud_test.py
+      - .github/workflows/comp_2024_test.yml
   workflow_dispatch:
     inputs:
       year:
@@ -34,18 +39,21 @@ jobs:
         run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3"
 
       - name: Run frozen COMP_3F / COMP_4F test
+        env:
+          TEST_YEAR: ${{ inputs.year || '2024' }}
+          WITH_I1: ${{ inputs.with_i1 || 'true' }}
         run: |
-          mkdir -p results_${{ inputs.year }}
-          if [ "${{ inputs.with_i1 }}" = "true" ]; then
-            python comp_2024_cloud_test.py --year "${{ inputs.year }}" --out-dir results_${{ inputs.year }} | tee results_${{ inputs.year }}/console_report.txt
+          mkdir -p "results_${TEST_YEAR}"
+          if [ "${WITH_I1}" = "true" ]; then
+            python comp_2024_cloud_test.py --year "${TEST_YEAR}" --out-dir "results_${TEST_YEAR}" | tee "results_${TEST_YEAR}/console_report.txt"
           else
-            python comp_2024_cloud_test.py --year "${{ inputs.year }}" --no-i1 --out-dir results_${{ inputs.year }} | tee results_${{ inputs.year }}/console_report.txt
+            python comp_2024_cloud_test.py --year "${TEST_YEAR}" --no-i1 --out-dir "results_${TEST_YEAR}" | tee "results_${TEST_YEAR}/console_report.txt"
           fi
 
       - name: Upload results artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: comp-test-${{ inputs.year }}
-          path: results_${{ inputs.year }}/
+          name: comp-test-${{ inputs.year || '2024' }}
+          path: results_${{ inputs.year || '2024' }}/
           retention-days: 30
