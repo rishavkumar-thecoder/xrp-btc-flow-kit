@@ -1,0 +1,42 @@
+name: test-15m-imb-jan1-2026
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - test_15m_imb_jan1_2026.py
+      - .github/workflows/test_15m_imb_jan1_2026.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-jan1-2026:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3"
+
+      - name: Run 2026-01-01 15m imbalance 3:1 test
+        run: |
+          mkdir -p results_15m_imb_20260101
+          python test_15m_imb_jan1_2026.py | tee results_15m_imb_20260101/console_report.txt
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-15m-imb-20260101-results
+          path: results_15m_imb_20260101/
+          retention-days: 30
