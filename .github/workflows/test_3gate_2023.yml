@@ -1,0 +1,42 @@
+name: test-3gate-2023-tk10
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - test_3gate_2023.py
+      - .github/workflows/test_3gate_2023.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  run-3gate-2023:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install "numpy>=1.26,<3" "pandas>=2.1,<3"
+
+      - name: Run 2023 3-Gate XRP perpetual test (TK10 only)
+        run: |
+          mkdir -p results_3gate_2023
+          python test_3gate_2023.py | tee results_3gate_2023/console_report.txt
+
+      - name: Upload results artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-3gate-2023-results
+          path: results_3gate_2023/
+          retention-days: 30
