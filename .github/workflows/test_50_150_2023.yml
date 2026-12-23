@@ -1,0 +1,28 @@
+name: Test 50b-150b 2023 (TK10)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "test_50_150_2023.py"
+      - ".github/workflows/test_50_150_2023.yml"
+
+jobs:
+  run-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas
+
+      - name: Run 2023 0.5%-1.5% (50b-150b) TK10 only
+        run: python -u test_50_150_2023.py
