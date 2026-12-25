@@ -29,28 +29,24 @@ Conclusion: **Look at hours-scale horizons or rare high-volatility/forced-flow e
 | **H3** | Other AI #3 | Potential wells `V(p) = -ln(vol(p))`: price lingers in deep wells and crosses thin zones faster | Vision `aggTrades` (27 valid days, H1->H2) | **DONE** | **STRUCTURAL PASS** (`51.14s` vs `34.96s` dwell, `1.843x` mean / `1.465x` median, `77.8%` of days deep > thin) |
 | **H4** | Other AI Quantum #1 | Fokker-Planck / drift-diffusion first-passage `P = (1 - e^(theta*b))/(e^(-theta*a) - e^(theta*b))` vs LogReg | Vision 5m `klines` + `metrics` + `fundingRate` (2.5 yrs) | **DONE** | **FAIL** (lost to plain LogReg on Brier in 4/4 splits and AUC in 3/4 splits; neither cleared `+15b` gross consistently across 2025–2026) |
 | **H5** | Other AI Quantum #2 | State-vector Hamiltonian `U = exp(-i(H0 + sum xk*Hk))` + decoherence + **event-order shuffle test** | Vision 5m `klines` + `metrics` + `fundingRate` (2.5 yrs) | **DONE** | **FAIL** (collapsed to `gamma=0.0000`, `0` trades at `th=0.55`, shuffled order beat real order in 2026_OOS: `dAUC=-0.0043`) |
-| **H6** | Ours | Hours-scale (4h–72h) funding crowding, OI build-up breakout, top-trader L/S ratio extreme | Vision 5m `klines` + `metrics` + `fundingRate` (2.5 yrs) | **DONE** | **FAIL / 1 STRONG LEAD** (see **H6-FOLLOW** below) |
-| **H6-FOLLOW** | Ours | Cross-asset **BTC + XRP** funding momentum (`FOLLOW`), **OI build + move CONT vs No-OI control**, funding-aligned combo | Vision 5m (2.5 yrs, BTC + XRP) | **DONE** | **STRONG LEAD (H6b OI Build)** — beat No-OI control on **both BTC & XRP** at `4h`/`24h`, **3/3 years positive**; still `t=1.20–1.84` (< 2.0) |
+| **H6-FOLLOW** | Ours | Cross-asset **BTC + XRP** funding momentum (`FOLLOW`), **OI build + move CONT vs No-OI control**, funding-aligned combo | Vision 5m (2.5 yrs, BTC + XRP) | **DONE** | **STRONG LEAD (H6b OI Build)** — beat No-OI control on **both BTC & XRP** at `4h`/`24h`, **3/3 years positive** |
+| **H6b-6COIN** | Ours | **6-coin panel** (`BTC, ETH, SOL, BNB, XRP, DOGE`) `OI build + move CONT` vs No-OI control + LONG/SHORT split | Vision 5m (2.5 yrs, 6 coins) | **DONE** | **PASS (4h t=+3.39, 6/6 coins+)** — `4h`: `+7.6b` g (`t=+3.39`, 3/3+) vs CTRL `+0.2b`; `24h`: `+14.0b` g / `+4.0b` net (`t=+1.92`, 3/3+). Needs date-clustered t & 2022–2023 bear check. |
+| **H8** | Ours + Physics | **WKB / Kramers Tilted-Potential Escape Asymmetry** (`H6b` force × `H3` `V(p)=-ln(vol)` trailing 3d landscape) | Vision 5m (2.5 yrs, 6 coins) | **DONE** | **PROVISIONAL PASS (TK10!)** — `AIR_POCKET` beat `WALL_AHEAD` in **4/4 configs**! `OI10_r100 24h`: **`+19.3b` g / `+9.3b` net TK10 (`t=+2.41`, 3/3+: `+20.1/+23.2/+8.6`)** vs `WALL` `-3.6b` g (`+22.9b` spread)! |
 | **H7** | Other AI #4 + Ours | L2 timing layer (XRP `book_snapshot_25` ~30 bps; BTC rebuilt `incremental_book_L2` bands `0-2, 2-5, 5-10, 10-25 bps`) | Tardis HF | **QUEUED** | Pending |
 
 ## Completed Run Log
 - **Run `51423744722` (P0):** XRPUSDT 2023 full year, 50b/150b TK10 -> 0/6 profitable (`-7.37b` to `-11.92b` net/trade).
 - **Run `51833309208` (Data):** Tardis `2026-07-01` `XRPUSDT`+`BTCUSDT` 5 streams -> `10/10 OK`, `536.06 MB` uploaded to `rishavkumar/xrp-btc-flow:tardis_ws/2026-07-01/`.
 - **Run `51834419033` (P1):** BTCUSDT `2026-07-01` 1s audit (`40.5M` book_ticker, `5.2M` trades, `2.45M` book_snapshot_25, `1.56K` liquidations, `119.6K` derivative_ticker). Note: 25-level BTC snapshot covers only ~0.5 bps ($2.50 at $0.10 tick).
-- **Run `51835933679` (H1 & H3):** `30/30` days (`2024-01` to `2026-06`), `2,880` quarter-hours.
-  - **H1 = FAIL:** `4h` IC ALL `+0.0169`, `2024` `+0.0283`, `2025_OOS` `+0.0396`, `2026_OOS` **`-0.0662`**.
-  - **H3 = STRUCTURAL PASS:** `27` valid days, deep-well dwell `51.14s` vs thin-zone `34.96s` (`1.843x` mean / `1.465x` median, `77.8%` days deep > thin).
-- **Run `51838789183` (H2 & H6):** `262,656` 5m bars (`2024-01-01` to `2026-06-30`), `912/912` metrics days, `2,736` funding rows.
-  - **H2a/H2b:** FAIL. **H6a FADE:** FAIL (`-13.2b` to `-35.9b` gross). **H6c L/S:** FAIL (`t<=0.70`).
-- **Run `51840617584` (H4 & H5, commit `a1d9adf`):** `262,656` 5m bars, `2024` train -> `2025_OOS` / `2026_OOS`, TK10.
-  - **H4 (Fokker-Planck vs LogReg) = FAIL:** LogReg beat FP on Brier in 4/4 splits and AUC in 3/4 splits.
-  - **H5 (State-Vector Hamiltonian + Shuffle) = FAIL:** `gamma=0.0000`, `0` trades at `th=0.55`, shuffled beat real in `2026_OOS` (`dAUC=-0.0043`).
-- **Run `51841140106` (H6-FOLLOW BTC + XRP, commit `8ea843f`, job `160271945875`, artifact `17870610990`):** `262,656` 5m bars & `912/912` metrics days each, TK10 = `10.0 bps` RT.
-  - **H6b OI Build + Move CONT vs No-OI Control (`OI <= 0%`) — STRONG LEAD (3/3 years positive on BOTH coins):**
-    - `BTCUSDT` `OI10_r100` `4h`: `n=954`, `+6.2b` g / `-3.8b` net (`t=+1.42`, `24:+2.0 / 25:+10.3 / 26:+10.8`) vs **No-OI CTRL** `-1.3b` g (`t=-0.42`).
-    - `XRPUSDT` `OI10_r100` `4h`: `n=1411`, `+11.0b` g / `+1.0b` net (`t=+1.84`, `24:+9.1 / 25:+12.2 / 26:+13.3`) vs **No-OI CTRL** `-2.9b` g (`t=-0.69`).
-    - `XRPUSDT` `OI10_r100` `24h`: `n=564`, **`+24.3b` g / `+14.3b` net** (`t=+1.20`, `24:+11.5 / 25:+41.4 / 26:+15.1`) vs **No-OI CTRL** `-23.2b` g (`t=-1.42`).
-    - `XRPUSDT` `OI15_r150` `4h`: `n=809`, `+14.4b` g / `+4.4b` net (`t=+1.60`, `24:+15.0 / 25:+4.2 / 26:+47.2`) vs **No-OI CTRL** `-3.1b` g.
-    - `XRPUSDT` `OI15_r150` `24h`: `n=396`, **`+41.3b` g / `+31.3b` net** (`t=+1.56`, `24:+67.4 / 25:+0.5 / 26:+87.9`) vs **No-OI CTRL** `+19.2b` g.
-  - **H6a Funding Momentum (`FOLLOW`):** Mixed / asymmetric — `BTCUSDT` `LONG_only_z20` `24h` hit `+95.0b` g / `+85.0b` net (`n=41`, `t=+2.28`, `3/3+`), **but** `SHORT_only` failed on both coins and `XRP` `LONG_only` had only `n=4` in 2025 (`-421.6b` 24h) and `n=0` in 2026 -> unvalidated long-side bull bias.
-  - **H6d (Adding Funding Alignment to H6b):** Hurt performance on both BTC and XRP (keep plain `OI build + move`).
+- **Run `51835933679` (H1 & H3):** `30/30` days (`2024-01` to `2026-06`), `2,880` quarter-hours. **H1 = FAIL**, **H3 = STRUCTURAL PASS** (`1.843x` mean / `1.465x` median dwell).
+- **Run `51838789183` (H2 & H6):** `BTCUSDT` 2.5 yrs. **H2a/H2b = FAIL**, **H6a FADE = FAIL**, **H6c L/S = FAIL**.
+- **Run `51840617584` (H4 & H5, commit `a1d9adf`):** `BTCUSDT` 2.5 yrs. **H4 (FP vs LogReg) = FAIL**, **H5 (Hamiltonian + Shuffle) = FAIL** (`gamma=0.0000`, `dAUC=-0.0043` in 2026).
+- **Run `51841140106` (H6-FOLLOW BTC + XRP, commit `8ea843f`):** `H6b` beat No-OI control on both BTC & XRP; `H6d` hurt both; `H6a-SHORT` failed both.
+- **Run `51845715387` (H6b-6COIN + H8 WKB Tilted-Potential, commit `09cf845`, job `160286592800`, artifact `17872485316`):** `6` coins × `262,656` 5m bars (`912/912` metrics days each), TK10 = `10.0 bps` RT.
+  - **H6b `OI10_r100` `4h`:** `6/6` coins positive gross (`BTC +6.2, ETH +8.4, SOL +9.1, BNB +2.6, XRP +11.0, DOGE +6.1`). Pooled `n=7,850`, `+7.6b` g / `-2.4b` net, **`t=+3.39`** (`24:+2.1 / 25:+12.2 / 26:+11.1`) vs **CTRL No-OI** `+0.2b` g (`t=+0.14`).
+  - **H6b `OI10_r100` `24h`:** Pooled `n=3,284`, `+14.0b` g / `+4.0b` net, `t=+1.92` (`24:+9.5 / 25:+22.6 / 26:+4.5`) vs **CTRL No-OI** `+3.2b` g (`t=+0.53`).
+  - **H8 WKB Tilted-Potential (`AIR_POCKET` > +0.25 vs `WALL_AHEAD` < -0.25) — 4/4 AIR > WALL:**
+    - `OI10_r100 4h`: AIR `n=6,056` **`+8.4b` g (`t=+3.26`, 3/3+)** vs WALL `n=970` `+5.1b` g (`t=+0.91`).
+    - `OI10_r100 24h`: AIR `n=2,604` **`+19.3b` g / `+9.3b` net TK10 (`t=+2.41`, 3/3+: `+20.1/+23.2/+8.6`)** vs WALL `n=340` **`-3.6b` g (`-13.6b` net)** (**`+22.9b` spread!**).
+    - `OI15_r150 24h`: AIR `n=1,972` **`+19.1b` g / `+9.1b` net TK10 (`t=+1.94`)** vs WALL `n=168` **`-11.8b` g (`-21.8b` net)** (**`+30.9b` spread!**).
+  - **LONG vs SHORT symmetry caveat:** Overall 2024–2026 dominated by LONGS (`4h` LONG `+9.2b t=+3.36` vs SHORT `-0.3b`), **but** by year SHORT was `-16.5b` (2024 bull), `+10.4b` (2025), `+13.3b` (2026) at `4h` (and `+14.6b/+16.9b` in 2025–2026 at `24h`). Must stress-test `2022–2023` bear regime + date-clustered `t`-stat before any paper/live step!

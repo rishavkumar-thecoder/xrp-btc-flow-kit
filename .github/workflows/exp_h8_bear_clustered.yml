@@ -1,0 +1,39 @@
+name: exp-h8-bear-clustered
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h8_bear_clustered.py"
+      - ".github/workflows/exp_h8_bear_clustered.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h8-bear:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run 4.5-Year (2022-2026) 6-Coin Stress Test + Date-Clustered t-stat (TK10)
+        run: python -u exp_h8_bear_clustered.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h8-bear-clustered-summary
+          path: exp_h8_bear_clustered_summary.json
+          retention-days: 30
+          if-no-files-found: warn
