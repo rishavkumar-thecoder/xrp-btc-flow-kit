@@ -1,0 +1,59 @@
+name: tardis-to-hf
+
+on:
+  workflow_dispatch:
+    inputs:
+      date:
+        description: "YYYY-MM-01 (free 1st-of-month UTC day)"
+        required: true
+        default: "2026-07-01"
+      symbols:
+        description: "Comma-separated symbols"
+        required: true
+        default: "XRPUSDT,BTCUSDT"
+      data_types:
+        description: "Comma-separated Tardis data types"
+        required: true
+        default: "trades,book_ticker,book_snapshot_25,liquidations,derivative_ticker"
+  push:
+    branches: [main]
+    paths:
+      - "tardis_to_hf.py"
+      - ".github/workflows/tardis_to_hf.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  fetch-and-upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet huggingface_hub
+
+      - name: Download Tardis sample day -> Hugging Face private dataset
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+        run: |
+          python -u tardis_to_hf.py \
+            --date "${{ github.event.inputs.date || '2026-07-01' }}" \
+            --symbols "${{ github.event.inputs.symbols || 'XRPUSDT,BTCUSDT' }}" \
+            --data-types "${{ github.event.inputs.data_types || 'trades,book_ticker,book_snapshot_25,liquidations,derivative_ticker' }}"
+
+      - name: Upload small manifest artifact only (never market data)
+        uses: actions/upload-artifact@v4
+        with:
+          name: tardis-manifest-${{ github.event.inputs.date || '2026-07-01' }}
+          path: tardis_tmp/manifest.json
+          retention-days: 30
+          if-no-files-found: warn
