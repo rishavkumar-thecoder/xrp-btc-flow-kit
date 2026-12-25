@@ -232,7 +232,7 @@ def load_symbol(symbol: str) -> tuple[pd.DataFrame, dict]:
     return aligned, coverage
 
 def continuity_prefix(frame: pd.DataFrame) -> np.ndarray:
-    ts = pd.DatetimeIndex(frame["bar_ts"]).asi8
+    ts = pd.DatetimeIndex(frame["bar_ts"]).as_unit("ns").asi8
     broken = (np.diff(ts) != FREQ.value).astype(np.int64)
     return np.concatenate(([0], np.cumsum(broken)))
 
@@ -266,7 +266,7 @@ def make_trades(symbol: str, frame: pd.DataFrame, strategy: str, horizon_name: s
     oi = frame["oi_change_4h_pct"].to_numpy(dtype=np.float64)
     opens = frame["open"].to_numpy(dtype=np.float64)
     closes = frame["close"].to_numpy(dtype=np.float64)
-    ts_ns = pd.DatetimeIndex(frame["bar_ts"]).asi8
+    ts_ns = pd.DatetimeIndex(frame["bar_ts"]).as_unit("ns").asi8
     step_ns = FREQ.value
     n = len(frame)
     if strategy == "OI10_R100":
@@ -392,12 +392,11 @@ def moving_block_bootstrap_ci(values: np.ndarray, block_len: int = 7,
         return float("nan"), float("nan")
     rng = np.random.default_rng(seed)
     nblocks = int(math.ceil(n / block_len))
-    means = np.empty(reps, dtype=np.float64)
-    base = np.arange(block_len)
-    for r in range(reps):
-        starts = rng.integers(0, n, size=nblocks)
-        indices = np.concatenate([(s + base) % n for s in starts])[:n]
-        means[r] = float(x[indices].mean())
+    starts = rng.integers(0, n, size=(reps, nblocks))
+    offsets = np.arange(block_len, dtype=np.int64)
+    indices = (starts[:, :, None] + offsets[None, None, :]) % n
+    sampled = x[indices].reshape(reps, -1)[:, :n]
+    means = sampled.mean(axis=1)
     low, high = np.quantile(means, [0.025, 0.975])
     return float(low), float(high)
 
@@ -442,6 +441,13 @@ def build_selftest() -> None:
     portfolio = symbol_daily.mean(axis=1)
     assert np.allclose(portfolio, [0.05, 0.10, 0.00])
     assert not np.isclose(np.mean([0.10]), portfolio[0])
+    # Pandas 3.x preserves millisecond datetime resolution from Unix-ms data;
+    # normalize before comparing integer timestamps with Timedelta.value (ns).
+    ms_clock = pd.date_range("2024-01-01T00:00:00Z", periods=4, freq="5min").as_unit("ms")
+    test_frame = pd.DataFrame({"bar_ts": ms_clock})
+    assert np.all(continuity_prefix(test_frame) == 0)
+    ts_ns = pd.DatetimeIndex(ms_clock).as_unit("ns").asi8
+    assert ts_ns[1] - ts_ns[0] == FREQ.value
     assert 48 * 5 == 240
     assert TK10_RT_BPS + 5.0 == 15.0
     print("[SELFTEST] equal weights, zero-signal dates, 4h clock, and cost arithmetic passed")
