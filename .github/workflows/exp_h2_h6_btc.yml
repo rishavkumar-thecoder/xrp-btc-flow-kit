@@ -1,0 +1,39 @@
+name: exp-h2-h6-btc
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h2_h6_btc.py"
+      - ".github/workflows/exp_h2_h6_btc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h2-h6:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run H2 (Forced-Flow Exhaustion) & H6 (OI/Funding/LS Crowding) 2024-2026
+        run: python -u exp_h2_h6_btc.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h2-h6-btc-summary
+          path: exp_h2_h6_btc_summary.json
+          retention-days: 30
+          if-no-files-found: warn
