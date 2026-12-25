@@ -26,6 +26,15 @@ Permanent record of hypotheses, master plan, pass/fail rules, and every complete
 | **F2** | Complex Phasor (`imb_z + i·oi_z`) | 15m–24h, 4.5y 6c | **FAIL TK10** | `15m/1h` dead (`net -9.9b / -8.9b`). Surprise: **`Q3_LongLiq_CONT_4h` lost `-18.1b` DAY (`t_day=-6.49`)** -> long-liq *bounces*! |
 | **F3** | Kramers Escape (`T_eff × H3`) | 1h–24h, 4.5y 6c | **FAIL `t_day`** | `HIGH_24h` trade `+20.4b` vs `LOW` `-14.1b` (`+34.5b` spread), but `DAY net=-1.7b (t_day=+1.02)` |
 | **F4** | Heisenberg OI Squeeze (`vol<=0.7`) | 1h–24h, 4.5y 6c | **FAIL TK10** | `1h` beat control (`DAY +5.8b t_day=+2.40` vs `-1.9b t_day=-4.14`), still `-4.2b` net TK10 |
+| **L1** | `Iso_1to2_24h × H8 AIR_POCKET` | 24h, 4.5y 6c | **NEAR-PASS** | **`AIR_ge05` (`asym>=+0.50`):** **5/5 yrs+**, trade `+17.2b/+7.2b net (t=+2.59)`, **`DAY +15.4b/+5.4b net (t_day=+1.96, Sh=+0.32)`**, `IS:+16.8 / OOS:+12.5` vs `WALL_ALL` `+3.5b (t_day=+0.21)` |
+| **L2** | `Q3_LongLiq_BOUNCE` (LONG) | 4h–24h, 4.5y 6c | **FAIL TRADE** | `4h` `DAY +18.1b (t_day=+6.49)`, **BUT trade `g=+5.8b / net=-4.2b`** (`22:-6.0, 26:-0.8`) — multi-coin crash days collapse into 1 day |
+| **L3** | `SyncWave_ge4_FADE` | 1h–4h, 4.5y 6c | **FAIL TRADE** | `1h` `DAY +14.4b (t_day=+4.90)`, **BUT trade `g=+4.9b / net=-5.1b`** (`25:-1.9, 26:-4.2`) — decayed in 2025–2026 |
+
+## Run `51850883193` Notes (`exp-lead3-6coin`, commit `1168a44`, job `160303197114`, artifact `17873527388`)
+- Aligned `471,456` common 5m bars × 6 coins (`2022-01-01` → `2026-06-30`), `123.4s`, zero overflow warnings (`imb_z`/`oi_z` clipped to `[-10, 10]`).
+- **`L1_Iso_24h_H8_AIR_ge05` is the first rule to clear `+15.0b` gross / `+5.0b` net at TK10 on BOTH trade (`+17.2b/+7.2b net`) AND daily EW (`+15.4b/+5.4b net`), positive 5/5 years (`22:+10.1 23:+10.0 24:+29.5 25:+20.5 26:+12.7`), `t_day=+1.96` (0.04 shy of `2.00`).**
+- **Critical statistical trap caught in L2 & L3:** equal-weight `DAY g` looked huge (`+18.1b` / `+14.4b`) while actual trade-level `g` failed TK10 (`+5.8b` / `+4.9b`). Never deploy a rule where `DAY g` and `trade g` disagree massively.
+- **Next clean stress test for `L1_Iso_24h_H8_AIR_ge05`:** per-coin breakdown, `asym` threshold plateau (`0.3 / 0.5 / 0.7 / 1.0`), slippage stress (`10/12/15 bps`), equity curve/max drawdown, and `LONG` vs `SHORT` vs hedged-day decomposition (why `ALL` `DAY +12.1b` beats both `LONG` `-8.9b` and `SHORT` `-32.0b`!).
 
 ## Run `51849132496` Notes (`exp-quantum-4formulas-6coin`, commit `4235fc3`, job `160297581296`, artifact `17873695405`)
 - Aligned `471,456` common 5m bars × 6 coins (`2022-01-01` → `2026-06-30`), `113.6s`.

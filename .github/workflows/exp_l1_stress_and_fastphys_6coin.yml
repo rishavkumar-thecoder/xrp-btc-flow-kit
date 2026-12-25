@@ -1,0 +1,39 @@
+name: exp-l1-stress-and-fastphys-6coin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_l1_stress_and_fastphys_6coin.py"
+      - ".github/workflows/exp_l1_stress_and_fastphys_6coin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-stress-fastphys:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run L1 Stress Audit + Short-Horizon Physics Suite (6 coins, 2022-2026, TK10)
+        run: python -u exp_l1_stress_and_fastphys_6coin.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-l1-stress-and-fastphys-6coin-summary
+          path: exp_l1_stress_and_fastphys_6coin_summary.json
+          retention-days: 30
+          if-no-files-found: warn
