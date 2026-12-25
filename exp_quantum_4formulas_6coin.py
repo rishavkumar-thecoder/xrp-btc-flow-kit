@@ -236,13 +236,14 @@ def main() -> None:
     t0 = time.time()
     dfs = {sym: load_symbol(sym) for sym in SYMBOLS}
 
-    # Build aligned cross-coin matrix on common ts index for Formula 1 (Density-Matrix Breadth)
-    common_ts = dfs[SYMBOLS[0]]["ts"]
+    # Build aligned cross-coin matrix on common integer open_time (ms) for Formula 1 (Density-Matrix Breadth)
+    common_ms = set(dfs[SYMBOLS[0]]["open_time"].astype(np.int64).tolist())
     for sym in SYMBOLS[1:]:
-        common_ts = pd.Series(np.intersect1d(common_ts.values, dfs[sym]["ts"].values))
+        common_ms &= set(dfs[sym]["open_time"].astype(np.int64).tolist())
+    print(f"[ALIGN] common_ms={len(common_ms):,} bars across {len(SYMBOLS)} coins", flush=True)
     aligned = {}
     for sym in SYMBOLS:
-        sub = dfs[sym][dfs[sym]["ts"].isin(common_ts)].sort_values("ts").reset_index(drop=True)
+        sub = dfs[sym][dfs[sym]["open_time"].astype(np.int64).isin(common_ms)].sort_values("open_time").reset_index(drop=True)
         aligned[sym] = sub
 
     # Formula 1: compute per-bar breadth (how many of 6 coins have OI_chg_4h >= 1.0% & same direction |r4h|>=100b)
