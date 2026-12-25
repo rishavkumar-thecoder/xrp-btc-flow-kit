@@ -33,6 +33,15 @@ Permanent record of hypotheses, master plan, pass/fail rules, and every complete
 | **A2** | `L1_AIR05_HOLD_48h` | 48h, 4.5y 6c | **STRONG PASS** | **`g=+33.3b/+23.3b net (t=+3.59)`**, **`DAY +28.0b/+18.0b net (t_day=+2.48, Sh=+0.75, DD=-8896b)`**, **IS:+28.5 OOS:+26.9, 5/5 yrs+!** |
 | **B–F** | Short-horizon physics (`BO/α/Tunnel/CSD`) | 15m–4h, 4.5y 6c | **FAIL TK10** | All 15m–1h triggers `-9.1b` to `-17.3b` net. `CSD` actively reversed (`-6.9b` g at `4h`). `Tunnel×Super` `n=6..15` (tiny) |
 | **U14** | `L1_Iso_H8_AIR03/05` **UNSEEN8** | 24h–48h, 4.5y 14c | **FAIL OOU** | `ORIG6_AIR05_48h` (strict non-overlap) dropped to `DAY +17.1b/+7.1b net (t_day=+1.38, OOS:-1.9b)`. **`UNSEEN8` failed all 5 rows** (`DAY -2.0b` to `-8.7b`, `net -12.0b` to `-18.7b`). Causal `NO_OPP` flipped `-85.0b` on `UNSEEN8`. |
+| **H2** | `L1_Iso_H8_AIR03/05` **2026H2 blind** | 24h–48h, 5.8m 14c | **FAIL FINAL** | `ORIG6_AIR05_48h` flipped to **`DAY -39.9b / net -49.9b (t_day=-1.23, Sh=-2.22)`** (`BTC -9.6b`, `DOGE -36.0b`, `SOL -127.7b`). `UNSEEN8` `+14.0b` (`t_day=+0.39`) carried by Sep (`+233.6b`), **4/6 months negative**. **CLOSED.** |
+
+## Run `51855737448` Notes (`exp-l1-holdout-2026h2`, commit `80e938d`, job `160318817908`, artifact `17875807926`)
+- **Blind 5.8-month holdout (`2026-07-01` → `2026-12-24`, `54,144` 5m bars/coin, `188/189` days, `52.6s`, TK10):**
+  - `ORIG6_AIR05_48h`: `n=299 d=141`, `g=-26.2b / net=-36.2b`, `DAY g=-39.9b / net=-49.9b (t_day=-1.23, Sh=-2.22)`.
+  - `ORIG6_exSOL_AIR05_48h`: `n=239 d=133`, `g=-0.7b / net=-10.7b`, `DAY g=-24.0b / net=-34.0b (t_day=-0.65, Sh=-1.33)`.
+  - Former winners flipped negative (`BTC -9.6b`, `DOGE -36.0b`, `SOL -127.7b`, `ETH -24.2b`); only `BNB` (which lost `-3.1b` in 2022–2026H1) gained (`+88.7b`).
+  - `UNSEEN8_AIR05_48h`: `n=449 d=164`, `DAY g=+14.0b / net=+4.0b (t_day=+0.39, Sh=+0.16)` — **4/6 months negative** (`07:-20.7 08:+80.4 09:+233.6 10:-21.9 11:-113.9 12:-105.2`).
+- **FINAL VERDICT ON `L1_Iso_H8_AIR03/05`:** Classic winner-flipping noise across 5 full years (`2022–2026`). **Do NOT deploy.**
 
 ## Run `51853981300` Notes (`exp-l1-universality-14coin`, commit `ef841dd`, job `160313157621`, artifact `17875865063`)
 - **OUT-OF-UNIVERSE VERDICT: FAIL. DO NOT DEPLOY `L1_Iso_H8_AIR05` as a universal rule.**
