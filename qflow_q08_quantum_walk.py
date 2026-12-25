@@ -111,6 +111,22 @@ def walk_features(seqs: np.ndarray, shuffle_seed: int | None = None) -> tuple[np
     }
 
 
+def markov_window_features(state_grid: np.ndarray, sample_idx: np.ndarray) -> np.ndarray:
+    out = []
+    for idx in sample_idx:
+        states = state_grid[int(idx)-WINDOW+1:int(idx)+1]
+        if len(states) != WINDOW or (states < 0).any():
+            raise RuntimeError(f"Invalid Markov state window at {idx}")
+        occupancy = np.bincount(states, minlength=3).astype(float) / WINDOW
+        last = np.eye(3)[states[-1]]
+        trans = np.zeros((3,3), dtype=float)
+        for a,b in zip(states[:-1], states[1:]):
+            trans[int(a),int(b)] += 1.0
+        trans /= WINDOW-1
+        out.append(np.r_[occupancy,last,trans.ravel()])
+    return np.asarray(out, dtype=np.float64)
+
+
 def rolling_control(seqs: np.ndarray) -> np.ndarray:
     return np.concatenate([seqs.mean(axis=1), seqs.std(axis=1), seqs[:, -1, :]], axis=1)
 
@@ -189,7 +205,7 @@ def main() -> int:
     kmeans=KMeans(n_clusters=3,n_init=10,random_state=17).fit(full[train_rows])
     state_grid=np.full(n,-1,dtype=np.int64)
     state_grid[valid]=kmeans.predict(full[valid])
-    mk=q34.markov_features(state_grid,idx)
+    mk=markov_window_features(state_grid,idx)
     p_mk=q34.fit_logistic(mk[train],train_y,np.vstack([mk[m] for m in tests.values()]))
 
     shuffle_models=[]
