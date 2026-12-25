@@ -34,6 +34,13 @@ Permanent record of hypotheses, master plan, pass/fail rules, and every complete
 | **B–F** | Short-horizon physics (`BO/α/Tunnel/CSD`) | 15m–4h, 4.5y 6c | **FAIL TK10** | All 15m–1h triggers `-9.1b` to `-17.3b` net. `CSD` actively reversed (`-6.9b` g at `4h`). `Tunnel×Super` `n=6..15` (tiny) |
 | **U14** | `L1_Iso_H8_AIR03/05` **UNSEEN8** | 24h–48h, 4.5y 14c | **FAIL OOU** | `ORIG6_AIR05_48h` (strict non-overlap) dropped to `DAY +17.1b/+7.1b net (t_day=+1.38, OOS:-1.9b)`. **`UNSEEN8` failed all 5 rows** (`DAY -2.0b` to `-8.7b`, `net -12.0b` to `-18.7b`). Causal `NO_OPP` flipped `-85.0b` on `UNSEEN8`. |
 | **H2** | `L1_Iso_H8_AIR03/05` **2026H2 blind** | 24h–48h, 5.8m 14c | **FAIL FINAL** | `ORIG6_AIR05_48h` flipped to **`DAY -39.9b / net -49.9b (t_day=-1.23, Sh=-2.22)`** (`BTC -9.6b`, `DOGE -36.0b`, `SOL -127.7b`). `UNSEEN8` `+14.0b` (`t_day=+0.39`) carried by Sep (`+233.6b`), **4/6 months negative**. **CLOSED.** |
+| **C1–C3** | Cross-sectional funding carry | 8h–7d, 4.9y 14c | **FAIL ALL14** | `8h` killed by TK10 fees (`-22%` to `-42%/y`). `7d` `ORIG6 +18.4%/y` vs `UNSEEN8 -15.9%/y` → `ALL14 +0.8%/y (t_day=+0.08)` |
+| **C4** | Spot+Perp delta-neutral carry | 8h, 4.9y 4c | **REAL / LOW YIELD** | **`BTC/ETH/SOL/DOGE` `1.5b`:** `+2.3% to +2.8%/y` (`t_day=+11.1 to +13.4, Sh=+5.0 to +6.1, DD=-16b to -27b`), **but 99% came in 2023–2024** (`2026: 0.00%`, safely idle in cash) |
+
+## Run `51857152517` Notes (`exp-funding-carry-14coin`, commit `71f5edc`, job `160323381796`, artifact `17876825494`)
+- `2022-01` → `2026-11`, 14 coins, `38.8s`, exact funding + price + TK10 (5b/side) turnover fee accounting.
+- **Cross-sectional perp carry fails universality:** `C2_CS_7d_ALL14` = `+0.21b/d (+0.8%/y, t_day=+0.08)` because price drift overwhelms funding dispersion.
+- **Pure Spot+Perp delta-neutral carry (`C4`) is genuinely positive and near-zero drawdown** (`DD = -16b to -27b` over 4.9 years), earning `+8–10%/y` annualized during the 2024 spike and sitting safely in cash during 2022 & 2026. Note: requires 2-leg Spot+Perp capital split (not a 1m–5m high-leverage strategy).
 
 ## Run `51855737448` Notes (`exp-l1-holdout-2026h2`, commit `80e938d`, job `160318817908`, artifact `17875807926`)
 - **Blind 5.8-month holdout (`2026-07-01` → `2026-12-24`, `54,144` 5m bars/coin, `188/189` days, `52.6s`, TK10):**

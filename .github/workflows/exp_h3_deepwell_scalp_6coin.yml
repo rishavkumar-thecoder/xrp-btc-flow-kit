@@ -1,0 +1,39 @@
+name: exp-h3-deepwell-scalp-6coin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h3_deepwell_scalp_6coin.py"
+      - ".github/workflows/exp_h3_deepwell_scalp_6coin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-pathb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run Path B H3 Deep-Well Range Scalping (2022-2026, 6 coins, TK10)
+        run: python -u exp_h3_deepwell_scalp_6coin.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h3-deepwell-scalp-6coin-summary
+          path: exp_h3_deepwell_scalp_6coin_summary.json
+          retention-days: 30
+          if-no-files-found: warn
