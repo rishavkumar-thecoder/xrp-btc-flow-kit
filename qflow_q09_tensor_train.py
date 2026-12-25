@@ -103,19 +103,41 @@ def tt_probabilities(theta: np.ndarray,x: np.ndarray,rank:int)->np.ndarray:
     return softmax(tt_forward(theta,x,rank)[0],axis=1)
 
 
+def init_tt_parameters(rng:np.random.Generator,xtrain:np.ndarray,rank:int)->tuple[np.ndarray,dict]:
+    shapes=core_shapes(rank)
+    scales=(0.65,0.70,0.70,0.35)
+    cores=[rng.normal(0.0,sc,size=shape) for sc,shape in zip(scales,shapes)]
+    # Rescale the terminal class core so initial logits have a useful,
+    # controlled variance instead of vanishing as a product of tiny cores.
+    theta=np.concatenate([g.ravel() for g in cores])
+    logits,_=tt_forward(theta,xtrain,rank)
+    initial_std=float(np.std(logits))
+    if not np.isfinite(initial_std) or initial_std<1e-8:
+        raise RuntimeError(f"Degenerate TT initializer logits: std={initial_std}")
+    cores[3] *= (0.50/initial_std)
+    theta=np.concatenate([g.ravel() for g in cores])
+    loss,grad=tt_objective(theta,xtrain,np.zeros(len(xtrain),dtype=np.int64),rank)
+    return theta,{"initial_logit_std_before_rescale":initial_std,
+                  "initial_logit_std_after_rescale":float(np.std(tt_forward(theta,xtrain,rank)[0])),
+                  "initial_gradient_norm":float(np.linalg.norm(grad))}
+
+
 def fit_tt(xtrain:np.ndarray,ytrain:np.ndarray,rank:int)->tuple[np.ndarray,dict]:
     best=None
     runs=[]
     for seed in range(20261226,20261226+STARTS):
         rng=np.random.default_rng(seed)
-        npar=sum(int(np.prod(s)) for s in core_shapes(rank))
-        x0=rng.normal(0.0,0.04,size=npar)
+        x0,init_stats=init_tt_parameters(rng,xtrain,rank)
+        init_loss,init_grad=tt_objective(x0,xtrain,ytrain,rank)
         opt=minimize(
             lambda th:tt_objective(th,xtrain,ytrain,rank),
             x0,jac=True,method="L-BFGS-B",
-            options={"maxiter":1200,"ftol":1e-10,"maxls":40}
+            options={"maxiter":1600,"ftol":1e-12,"gtol":1e-8,"maxls":60}
         )
         runs.append({"seed":seed,"success":bool(opt.success),"message":str(opt.message),
+                     "initial_loss":float(init_loss),"initial_gradient_norm":float(np.linalg.norm(init_grad)),
+                     "final_gradient_norm":float(np.linalg.norm(opt.jac)),
+                     "initial_logit_std":init_stats["initial_logit_std_after_rescale"],
                      "train_loss":float(opt.fun),"iterations":int(opt.nit)})
         if best is None or opt.fun<best.fun:
             best=opt
@@ -189,9 +211,18 @@ def self_test()->int:
     r4=sum(int(np.prod(s)) for s in core_shapes(4))
     p4=tt_probabilities(rng.normal(0,0.02,size=r4),x,4)
     assert p4.shape==(n,3) and np.isfinite(p4).all()
+    # Explicitly test that rescaled initialization produces a non-uniform,
+    # trainable contraction rather than immediate uniform ln(3) convergence.
+    synthetic_y=((bins[:,0]+2*bins[:,1]+bins[:,2])%3).astype(np.int64)
+    fitted,fit_info=fit_tt(x,synthetic_y,rank=2)
+    fitted_p=tt_probabilities(fitted,x,2)
+    fitted_loss=float(-np.log(np.clip(fitted_p[np.arange(n),synthetic_y],1e-12,1.0)).mean())
+    assert np.std(tt_forward(fitted,x,2)[0])>1e-3
+    assert fitted_loss<np.log(3.0)-1e-3, f"TT optimizer did not learn synthetic labels: {fitted_loss}"
     print(json.dumps({"self_test":"PASS","gradient_max_relative_error":maxerr,
                       "probability_normalization":"PASS","rank2_parameters":npar,
-                      "rank4_parameters":r4},indent=2),flush=True)
+                      "rank4_parameters":r4,"synthetic_fit_log_loss":fitted_loss,
+                      "synthetic_fit_iterations":[v["iterations"] for v in fit_info["starts"]]},indent=2),flush=True)
     return 0
 
 
