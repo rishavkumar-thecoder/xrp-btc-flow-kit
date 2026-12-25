@@ -1,0 +1,39 @@
+name: exp-h6b-h8-6coin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h6b_h8_6coin.py"
+      - ".github/workflows/exp_h6b_h8_6coin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h6b-h8:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run H6b 6-Coin Panel + Long/Short Split + H8 WKB Tilted-Potential Filter
+        run: python -u exp_h6b_h8_6coin.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h6b-h8-6coin-summary
+          path: exp_h6b_h8_6coin_summary.json
+          retention-days: 30
+          if-no-files-found: warn
