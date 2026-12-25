@@ -1,0 +1,44 @@
+name: qflow-core-pilot
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qflow_core_pilot.py"
+      - ".github/workflows/qflow_core_pilot.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qflow-core-pilot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas scipy scikit-learn huggingface_hub
+      - name: Validate Q-FLOW mathematical kernels
+        run: python -u qflow_core_pilot.py --self-test
+      - name: Run Q-FLOW core pilot on existing July 1 BTC data
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_DATASET: ${{ vars.HF_DATASET || 'rishavkumar/xrp-btc-flow' }}
+          HF_PREFIX: "tardis_ws/2026-07-01"
+          PYTHONUNBUFFERED: "1"
+        run: python -u qflow_core_pilot.py
+      - name: Upload summary and predictions
+        uses: actions/upload-artifact@v4
+        with:
+          name: qflow-core-pilot-001
+          path: |
+            qflow_core_pilot_summary.json
+            qflow_core_pilot_predictions.csv
+          retention-days: 90
+          if-no-files-found: error
