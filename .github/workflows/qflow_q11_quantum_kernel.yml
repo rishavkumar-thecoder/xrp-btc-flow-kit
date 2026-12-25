@@ -1,0 +1,39 @@
+name: qflow-q11-quantum-kernel
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qflow_q11_quantum_kernel.py"
+      - ".github/workflows/qflow_q11_quantum_kernel.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qflow-q11:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas scipy scikit-learn
+      - name: Validate exact statevector kernel
+        run: python -u qflow_q11_quantum_kernel.py --self-test
+      - name: Run Q11 quantum kernel vs classical SVMs
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python -u qflow_q11_quantum_kernel.py
+      - name: Upload summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: qflow-q11-quantum-kernel
+          path: qflow_q11_quantum_kernel_summary.json
+          retention-days: 90
+          if-no-files-found: error
