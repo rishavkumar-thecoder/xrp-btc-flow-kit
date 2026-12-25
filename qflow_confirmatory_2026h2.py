@@ -456,7 +456,7 @@ def self_test()->int:
         "ts":pd.date_range("2026-07-01",periods=20,freq="5min",tz="UTC"),
         "close":np.linspace(100,101,20),
         "open":np.linspace(100,101,20),
-        "entry_open":np.r_[np.linspace(100,101,19)[1:],np.nan],
+        "entry_open":np.r_[np.linspace(100,101,19),np.nan],
         "quote_volume":np.full(20,1000.0),
         "oi_chg_4h":np.zeros(20),
         "ret_4h":np.zeros(20),
