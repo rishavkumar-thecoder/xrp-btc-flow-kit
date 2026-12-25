@@ -1,0 +1,39 @@
+name: exp-h4-h5-btc
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h4_h5_btc.py"
+      - ".github/workflows/exp_h4_h5_btc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h4-h5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas scipy scikit-learn
+
+      - name: Run H4 (Fokker-Planck vs LogReg) & H5 (State-Vector Hamiltonian + Shuffle vs LogReg) 2024-2026
+        run: python -u exp_h4_h5_btc.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h4-h5-btc-summary
+          path: exp_h4_h5_btc_summary.json
+          retention-days: 30
+          if-no-files-found: warn
