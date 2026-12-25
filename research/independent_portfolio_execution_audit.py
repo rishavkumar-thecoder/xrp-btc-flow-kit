@@ -13,7 +13,7 @@ Corrections:
 - Six symbol sleeves are rebalanced to equal weight each UTC day.
 - Every calendar date is included; no-signal symbol-days contribute 0.
 - Inference uses common-date 7-day moving-block bootstrap and Newey-West/HAC.
-- Execution sensitivity adds round-trip spread/impact assumptions on top of TK10.
+- Execution sensitivity adds round-trip spread/impact assumptions on top of TK10. Funding is not included; reported returns are price-only.
 
 H8 is correctly described as a trailing 3-day quote-volume asymmetry bucket,
 not a WKB/Kramers escape-rate model.
@@ -596,7 +596,7 @@ def main() -> None:
         "",
         "**Information timing:** each OI metric sample is made available at floor(create_time, 5m) + 5m, aligned backward with a maximum 5m staleness. There is no unlimited forward-fill. The 4h feature is accepted only when the exact 48-bar clock is present.",
         "",
-        "**Execution:** TK10 = 10 bps round-trip fees. Additional round-trip spread/impact costs are sensitivity assumptions of 0/2/5/10/20 bps beyond fees; these are not measured historical quotes.",
+        "**Execution:** TK10 = 10 bps round-trip fees. Additional round-trip spread/impact costs are sensitivity assumptions of 0/2/5/10/20 bps beyond fees; these are not measured historical quotes. Funding is excluded, so the result is price-only.",
         "",
         "**Inference:** Newey-West t statistics (7 and 14 lags) and common-date circular 7-day moving-block bootstrap 95% CI. This preserves cross-symbol same-date dependence and short-range serial dependence.",
         "",
@@ -630,6 +630,7 @@ def main() -> None:
         "window_end_exclusive_utc": END_EXCLUSIVE.isoformat(),
         "symbols": SYMBOLS,
         "tk10_round_trip_fee_bps": TK10_RT_BPS,
+        "funding_included": False,
         "extra_round_trip_execution_cost_scenarios_bps": EXTRA_RT_BPS,
         "availability_lag_minutes": 5,
         "asof_tolerance_minutes": 5,
