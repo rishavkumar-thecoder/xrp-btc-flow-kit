@@ -202,7 +202,7 @@ def aligned_sample_data(df:pd.DataFrame)->dict:
     test=(
         (sample_ts>=pd.Timestamp(OOS_START,tz="UTC"))
         &(sample_ts<=pd.Timestamp(OOS_END,tz="UTC"))
-    ).to_numpy()
+    ).to_numpy(copy=True)
     # Strictly remove any label whose 4h exit crosses the end of the OOS window.
     test_end=int(np.where(ts<=pd.Timestamp(OOS_END,tz="UTC"))[0][-1])
     test &= idx+HORIZON_BARS <= test_end
