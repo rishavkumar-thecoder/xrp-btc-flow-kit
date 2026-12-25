@@ -1,0 +1,39 @@
+name: exp-h1-h3-btc
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h1_h3_btc.py"
+      - ".github/workflows/exp_h1_h3_btc.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h1-h3:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run H1 (Quarter-Hour Flow) & H3 (Potential Wells) on BTCUSDT 2024-2026
+        run: python -u exp_h1_h3_btc.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h1-h3-btc-summary
+          path: exp_h1_h3_btc_summary.json
+          retention-days: 30
+          if-no-files-found: warn
