@@ -387,6 +387,8 @@ def build_q02_samples(day_df: pd.DataFrame, date_str: str, hawkes_params: dict) 
 
         ret15 = float((px_5m[j] / px_5m[j - 3] - 1.0) * 1e4)
         v1h = float(np.nanstd(returns_5m[max(1, j - 12):j + 1])) if j > 12 else float("nan")
+        if not np.isfinite(v1h):
+            continue  # no complete trailing 1h volatility window yet; prevents NaN model features
         fwd15 = float((px_5m[j + 3] / px_5m[j] - 1.0) * 1e4)
         year = int(date_str[:4])
         samples.append({
@@ -505,11 +507,18 @@ def self_test() -> int:
     assert h3_fixture["terminal_run_included"] is True
     assert np.isfinite(h3_fixture["matched_bin_permutation_p_value"])
     assert 0.0 <= h3_fixture["matched_bin_permutation_p_value"] <= 1.0
+    q02_fixture, _ = build_q02_samples(fixture, "2026-01-01", params)
+    assert len(q02_fixture) > 0
+    for row in q02_fixture:
+        assert np.isfinite(np.asarray(row["raw_features"], dtype=float)).all()
+        assert np.isfinite(np.asarray(row["hawkes_features"], dtype=float)).all()
+        assert np.isfinite(row["forward_return_bps"])
 
     print(json.dumps({
         "self_test": "PASS",
         "terminal_run_included": True,
         "hawkes_positive_intensity": True,
+        "q02_synthetic_samples_finite": len(q02_fixture),
         "hawkes_branching_spectral_radius": params["branching_spectral_radius"],
     }, indent=2), flush=True)
     return 0
