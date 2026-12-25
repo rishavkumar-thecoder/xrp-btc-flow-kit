@@ -476,6 +476,7 @@ def simulate_symbol_daily(frame: pd.DataFrame, trades: list[dict], total_cost_rt
     n = len(frame)
     closes = frame["close"].to_numpy(dtype=np.float64)
     funding_rates = frame["funding_rate_event"].to_numpy(dtype=np.float64)
+    funding_event_counts = frame["funding_event_count"].to_numpy(dtype=np.int64)
     funding_event_times = frame["funding_event_time_ns"].to_numpy(dtype=np.int64)
     funding_event_marks = frame["funding_event_mark_price"].to_numpy(dtype=np.float64)
     decision_ns = pd.DatetimeIndex(frame["decision_ts"]).as_unit("ns").asi8
