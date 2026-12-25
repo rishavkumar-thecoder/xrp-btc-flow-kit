@@ -1,0 +1,39 @@
+name: exp-h6-follow-btc-xrp
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_h6_follow_btc_xrp.py"
+      - ".github/workflows/exp_h6_follow_btc_xrp.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-h6-follow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run H6-FOLLOW + H6b-TIGHT + H6d on BTCUSDT & XRPUSDT (2024-2026)
+        run: python -u exp_h6_follow_btc_xrp.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-h6-follow-btc-xrp-summary
+          path: exp_h6_follow_btc_xrp_summary.json
+          retention-days: 30
+          if-no-files-found: warn
