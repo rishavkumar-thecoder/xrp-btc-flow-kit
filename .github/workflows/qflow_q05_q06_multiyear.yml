@@ -1,0 +1,39 @@
+name: qflow-q05-q06-multiyear
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qflow_q05_q06_multiyear.py"
+      - ".github/workflows/qflow_q05_q06_multiyear.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qflow-q05-q06:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas scipy scikit-learn
+      - name: Validate unitary and open-system kernels
+        run: python -u qflow_q05_q06_multiyear.py --self-test
+      - name: Run Q05/Q06 multi-year order and decoherence comparisons
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python -u qflow_q05_q06_multiyear.py
+      - name: Upload summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: qflow-q05-q06-multiyear
+          path: qflow_q05_q06_multiyear_summary.json
+          retention-days: 90
+          if-no-files-found: error
