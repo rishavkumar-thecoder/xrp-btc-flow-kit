@@ -47,7 +47,7 @@ def quantum_state(x:np.ndarray)->np.ndarray:
     phase=LOCAL_SCALE*(z@xx)
     pair_strength=np.asarray([xx[a]*xx[b] for a,b in ZZ_PAIRS],dtype=np.float64)
     pair_eigen=np.asarray([z[:,a]*z[:,b] for a,b in ZZ_PAIRS],dtype=np.float64)
-    phase+=ENTANGLE_SCALE*(pair_eigen@pair_strength)
+    phase+=ENTANGLE_SCALE*(pair_eigen.T@pair_strength)
     psi=np.exp(1j*phase)/4.0
     return psi.astype(np.complex128)
 
