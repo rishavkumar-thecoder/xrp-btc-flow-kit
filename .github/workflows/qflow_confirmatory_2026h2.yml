@@ -1,0 +1,43 @@
+name: qflow-confirmatory-2026h2
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qflow_confirmatory_2026h2.py"
+      - ".github/workflows/qflow_confirmatory_2026h2.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  confirmatory-2026h2:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas scipy scikit-learn
+      - name: Validate frozen model kernels and point-in-time guards
+        run: python -u qflow_confirmatory_2026h2.py --self-test
+      - name: Run frozen BTC confirmatory test (2026-07-01 through 2026-11-30)
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python -u qflow_confirmatory_2026h2.py
+      - name: Upload summary and audit rows
+        uses: actions/upload-artifact@v4
+        with:
+          name: qflow-confirmatory-2026h2
+          path: |
+            qflow_confirmatory_2026h2_summary.json
+            qflow_confirmatory_2026h2_q09_predictions.csv
+            qflow_confirmatory_2026h2_q11_predictions.csv
+            qflow_confirmatory_2026h2_h6b_h8_trades.csv
+          retention-days: 90
+          if-no-files-found: error
