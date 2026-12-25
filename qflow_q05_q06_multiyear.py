@@ -26,6 +26,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
 
 import exp_h4_h5_btc as panel
 import qflow_q03_q04_multiyear as q34
