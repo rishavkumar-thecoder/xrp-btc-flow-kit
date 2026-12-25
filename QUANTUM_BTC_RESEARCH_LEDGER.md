@@ -29,6 +29,17 @@ Permanent record of hypotheses, master plan, pass/fail rules, and every complete
 | **L1** | `Iso_1to2_24h × H8 AIR_POCKET` | 24h, 4.5y 6c | **NEAR-PASS** | **`AIR_ge05` (`asym>=+0.50`):** **5/5 yrs+**, trade `+17.2b/+7.2b net (t=+2.59)`, **`DAY +15.4b/+5.4b net (t_day=+1.96, Sh=+0.32)`**, `IS:+16.8 / OOS:+12.5` vs `WALL_ALL` `+3.5b (t_day=+0.21)` |
 | **L2** | `Q3_LongLiq_BOUNCE` (LONG) | 4h–24h, 4.5y 6c | **FAIL TRADE** | `4h` `DAY +18.1b (t_day=+6.49)`, **BUT trade `g=+5.8b / net=-4.2b`** (`22:-6.0, 26:-0.8`) — multi-coin crash days collapse into 1 day |
 | **L3** | `SyncWave_ge4_FADE` | 1h–4h, 4.5y 6c | **FAIL TRADE** | `1h` `DAY +14.4b (t_day=+4.90)`, **BUT trade `g=+4.9b / net=-5.1b`** (`25:-1.9, 26:-4.2`) — decayed in 2025–2026 |
+| **A1** | `L1_Iso_24h` `asym` plateau | 24h, 4.5y 6c | **PASS (`>=0.3`)** | Smooth plateau **`0.3→1.0`**: `ge_0.3` **`DAY +16.4b/+6.4b net (t_day=+2.19, Sh=+0.40)`**, **5/5 yrs+**, survives 15b slippage |
+| **A2** | `L1_AIR05_HOLD_48h` | 48h, 4.5y 6c | **STRONG PASS** | **`g=+33.3b/+23.3b net (t=+3.59)`**, **`DAY +28.0b/+18.0b net (t_day=+2.48, Sh=+0.75, DD=-8896b)`**, **IS:+28.5 OOS:+26.9, 5/5 yrs+!** |
+| **B–F** | Short-horizon physics (`BO/α/Tunnel/CSD`) | 15m–4h, 4.5y 6c | **FAIL TK10** | All 15m–1h triggers `-9.1b` to `-17.3b` net. `CSD` actively reversed (`-6.9b` g at `4h`). `Tunnel×Super` `n=6..15` (tiny) |
+
+## Run `51852297381` Notes (`exp-l1-stress-and-fastphys-6coin`, commit `3b10185`, job `160307751766`, artifact `17874078678`)
+- **First genuine causal PASSES across 4.5 years at TK10 (`2022-01-01` → `2026-06-30`, 6 coins):**
+  - **`A_L1_AIR_ge_0.3_24h`:** `n=4435 d=1553`, `g=+17.7b / +7.7b net`, `DAY g=+16.4b / +6.4b net`, **`t_day=+2.19, Sh=+0.40`**, 5/5 yrs+.
+  - **`A_L1_AIR05_HOLD_48h`:** `n=4128 d=1528`, `g=+33.3b / +23.3b net (t=+3.59)`, `DAY g=+28.0b / +18.0b net`, **`t_day=+2.48, Sh=+0.75, DD=-8896b`**, `IS:+28.5 (t=+2.00) / OOS:+26.9 (t=+1.49)`, **`22:+17.7 23:+27.6 24:+55.4 25:+36.3 26:+23.2`**.
+- **CRITICAL LOOK-AHEAD CATCH:** `UNHEDGED_DAYS` (`+50.0b DAY g, t_day=+4.55`) vs `HEDGED_DAYS` (`-45.4b DAY g, t_day=-4.93`) used the **full UTC day (`00:00–23:59`)** `day_dirs` set — NOT causal! Must be tested with a **strictly causal trailing 24h "no opposite signal" exit/filter** before trusting it.
+- **Per-coin honesty (`L1_AIR05_24h`):** 6/6 coins positive gross, led by `SOL (+61.9b, t=+3.33)` and `BTC (+20.1b, t=+1.81)`; `DOGE +11.1b`, `XRP +2.7b`, `BNB +1.2b`, `ETH +0.3b`. Must test **ex-SOL** on `48h`!
+- **Next clean causal verification:** `L1_AIR03/05_48h` **ex-SOL** + **causal trailing-24h "no-opposite" filter** + **CSD_FADE_4h** (`E_CSD_HIGH_4h` lost `-10.5b` DAY g, check if causal fade works) + **strict non-overlapping 48h equity curve**.
 
 ## Run `51850883193` Notes (`exp-lead3-6coin`, commit `1168a44`, job `160303197114`, artifact `17873527388`)
 - Aligned `471,456` common 5m bars × 6 coins (`2022-01-01` → `2026-06-30`), `123.4s`, zero overflow warnings (`imb_z`/`oi_z` clipped to `[-10, 10]`).

@@ -1,0 +1,39 @@
+name: exp-l1-universality-14coin
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "exp_l1_universality_14coin.py"
+      - ".github/workflows/exp_l1_universality_14coin.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  run-univ14:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install --quiet numpy pandas
+
+      - name: Run 14-Coin True Out-of-Universe Validation (TK10, 2022-2026)
+        run: python -u exp_l1_universality_14coin.py
+
+      - name: Upload small JSON summary only
+        uses: actions/upload-artifact@v4
+        with:
+          name: exp-l1-universality-14coin-summary
+          path: exp_l1_universality_14coin_summary.json
+          retention-days: 30
+          if-no-files-found: warn
