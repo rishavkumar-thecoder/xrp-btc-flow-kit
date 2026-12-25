@@ -1,0 +1,40 @@
+﻿name: Independent Portfolio Latency Funding Audit
+
+on:
+  push:
+    branches:
+      - research/portfolio-latency-funding-audit-2026-12-26
+    paths:
+      - research/independent_portfolio_latency_funding_audit.py
+      - .github/workflows/independent_portfolio_latency_funding_audit.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout isolated research branch
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install analysis dependencies
+        run: python -m pip install --upgrade numpy pandas tabulate
+      - name: Verify latency, funding and portfolio fixtures
+        run: python research/independent_portfolio_latency_funding_audit.py --self-test
+      - name: Run historical coverage, funding, latency and portfolio audit
+        run: python research/independent_portfolio_latency_funding_audit.py
+      - name: Package audit outputs
+        run: zip -r independent-portfolio-latency-funding-audit.zip portfolio_latency_funding_audit_output
+      - name: Upload audit artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: independent-portfolio-latency-funding-audit
+          path: independent-portfolio-latency-funding-audit.zip
+          if-no-files-found: error
+          retention-days: 30
