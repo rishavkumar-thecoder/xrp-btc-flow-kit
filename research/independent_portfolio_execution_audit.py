@@ -461,12 +461,45 @@ def main() -> None:
     )
     all_trades: list[dict] = []
     coverages: list[dict] = []
+    diagnostics: list[dict] = []
     frames: dict[str, pd.DataFrame] = {}
 
     for symbol in SYMBOLS:
         frame, coverage = load_symbol(symbol)
         frames[symbol] = frame
         coverages.append(coverage)
+        ret_diag = frame["ret_4h_bps"].to_numpy(dtype=np.float64)
+        oi_diag = frame["oi_change_4h_pct"].to_numpy(dtype=np.float64)
+        paired = np.isfinite(ret_diag) & np.isfinite(oi_diag)
+        finite_ret = ret_diag[np.isfinite(ret_diag)]
+        finite_oi = oi_diag[np.isfinite(oi_diag)]
+        diagnostics.append({
+            "symbol": symbol,
+            "finite_return_rows": int(np.isfinite(ret_diag).sum()),
+            "finite_oi_change_rows": int(np.isfinite(oi_diag).sum()),
+            "paired_feature_rows": int(paired.sum()),
+            "abs_return_ge_100bps": int((np.isfinite(ret_diag) & (np.abs(ret_diag) >= 100.0)).sum()),
+            "oi_change_ge_1pct": int((np.isfinite(oi_diag) & (oi_diag >= 1.0)).sum()),
+            "oi_change_ge_1_5pct": int((np.isfinite(oi_diag) & (oi_diag >= 1.5)).sum()),
+            "oi_change_le_0pct": int((np.isfinite(oi_diag) & (oi_diag <= 0.0)).sum()),
+            "oi10_r100_joint_count": int((paired & (oi_diag >= 1.0) & (np.abs(ret_diag) >= 100.0)).sum()),
+            "oi15_r150_joint_count": int((paired & (oi_diag >= 1.5) & (np.abs(ret_diag) >= 150.0)).sum()),
+            "return_q50_bps": float(np.nanquantile(finite_ret, 0.50)) if len(finite_ret) else float("nan"),
+            "return_abs_q95_bps": float(np.nanquantile(np.abs(finite_ret), 0.95)) if len(finite_ret) else float("nan"),
+            "oi_change_q50_pct": float(np.nanquantile(finite_oi, 0.50)) if len(finite_oi) else float("nan"),
+            "oi_change_q95_pct": float(np.nanquantile(finite_oi, 0.95)) if len(finite_oi) else float("nan"),
+        })
+        d = diagnostics[-1]
+        print(
+            f"[FEATURES] {symbol} paired={d['paired_feature_rows']:,} "
+            f"absR100={d['abs_return_ge_100bps']:,} OI>=1%={d['oi_change_ge_1pct']:,} "
+            f"OI>=1.5%={d['oi_change_ge_1_5pct']:,} "
+            f"joint10/100={d['oi10_r100_joint_count']:,} "
+            f"joint15/150={d['oi15_r150_joint_count']:,} "
+            f"Rabs95={d['return_abs_q95_bps']:.2f} "
+            f"OI95={d['oi_change_q95_pct']:.4f}",
+            flush=True,
+        )
         prefix = continuity_prefix(frame)
         for strategy in ("OI10_R100", "OI15_R150", "CONTROL_OI_NONPOS_R100"):
             for horizon_name, horizon_bars in (("4H", BARS_PER_4H), ("24H", BARS_PER_24H)):
@@ -476,9 +509,38 @@ def main() -> None:
                 )
                 all_trades.extend(base)
 
+    pd.DataFrame(coverages).to_csv(OUT / "coverage.csv", index=False)
+    pd.DataFrame(diagnostics).to_csv(OUT / "feature_diagnostics.csv", index=False)
     trades_df = pd.DataFrame(all_trades)
     if trades_df.empty:
-        raise RuntimeError("No trades generated; inspect coverage and feature alignment")
+        report = [
+            "# Independent H6b/H8 Portfolio & Execution Audit",
+            "",
+            "**Status:** no qualifying trades were generated. This is a pipeline/feature diagnostic outcome, not a strategy performance result.",
+            "",
+            "**Information timing:** OI metrics are delayed by 5 minutes, aligned backward with a 5-minute maximum staleness, with no unlimited forward-fill.",
+            "",
+            "## Data coverage",
+            "",
+            pd.DataFrame(coverages).to_markdown(index=False),
+            "",
+            "## Feature distributions and threshold counts",
+            "",
+            pd.DataFrame(diagnostics).to_markdown(index=False),
+            "",
+        ]
+        (OUT / "REPORT.md").write_text("\n".join(report), encoding="utf-8")
+        (OUT / "summary.json").write_text(json.dumps({
+            "is_fresh_oos": False,
+            "status": "no_qualifying_trades_feature_diagnostic",
+            "window_start_utc": START.isoformat(),
+            "window_end_exclusive_utc": END_EXCLUSIVE.isoformat(),
+            "symbols": SYMBOLS,
+            "coverage": coverages,
+            "feature_diagnostics": diagnostics,
+        }, indent=2, allow_nan=True), encoding="utf-8")
+        print("[DIAGNOSTIC] zero trades; coverage and threshold diagnostics saved", flush=True)
+        return
     trades_df.to_csv(OUT / "trades.csv", index=False)
 
     group_specs: list[tuple[str, str, str]] = []
