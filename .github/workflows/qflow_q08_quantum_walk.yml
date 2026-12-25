@@ -1,0 +1,39 @@
+name: qflow-q08-quantum-walk
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "qflow_q08_quantum_walk.py"
+      - ".github/workflows/qflow_q08_quantum_walk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  qflow-q08:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install --quiet numpy pandas scipy scikit-learn
+      - name: Validate coined quantum-walk kernel
+        run: python -u qflow_q08_quantum_walk.py --self-test
+      - name: Run Q08 multi-year quantum-walk comparison
+        env:
+          PYTHONUNBUFFERED: "1"
+        run: python -u qflow_q08_quantum_walk.py
+      - name: Upload summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: qflow-q08-quantum-walk
+          path: qflow_q08_walk_summary.json
+          retention-days: 90
+          if-no-files-found: error
