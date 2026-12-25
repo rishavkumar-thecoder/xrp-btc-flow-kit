@@ -475,8 +475,23 @@ def main()->int:
     install_extended_point_in_time_panel()
     print("[PANEL] Loading BTCUSDT data Jan-2024 to Nov-2026...",flush=True)
     df=panel.build_panel()
+    expected_ts=pd.date_range(
+        start=pd.Timestamp("2024-01-01 00:00:00",tz="UTC"),
+        end=pd.Timestamp("2026-11-30 23:55:00",tz="UTC"),
+        freq="5min",
+    )
+    actual_ts=pd.DatetimeIndex(pd.to_datetime(df["ts"],utc=True))
+    if len(actual_ts)!=len(expected_ts) or not actual_ts.equals(expected_ts):
+        missing=expected_ts.difference(actual_ts)
+        extra=actual_ts.difference(expected_ts)
+        raise RuntimeError(
+            f"Fail-closed panel coverage guard: expected {len(expected_ts)} continuous 5m bars, "
+            f"got {len(actual_ts)}; missing={len(missing)}, extra={len(extra)}"
+        )
     DATA_AUDIT["panel"]={
         "rows":int(len(df)),
+        "expected_contiguous_5m_rows":int(len(expected_ts)),
+        "continuity_check":"PASS",
         "first_ts":str(df["ts"].min()),
         "last_ts":str(df["ts"].max()),
         "months_requested":MONTHS,
