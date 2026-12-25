@@ -32,6 +32,15 @@ Permanent record of hypotheses, master plan, pass/fail rules, and every complete
 | **A1** | `L1_Iso_24h` `asym` plateau | 24h, 4.5y 6c | **PASS (`>=0.3`)** | Smooth plateau **`0.3→1.0`**: `ge_0.3` **`DAY +16.4b/+6.4b net (t_day=+2.19, Sh=+0.40)`**, **5/5 yrs+**, survives 15b slippage |
 | **A2** | `L1_AIR05_HOLD_48h` | 48h, 4.5y 6c | **STRONG PASS** | **`g=+33.3b/+23.3b net (t=+3.59)`**, **`DAY +28.0b/+18.0b net (t_day=+2.48, Sh=+0.75, DD=-8896b)`**, **IS:+28.5 OOS:+26.9, 5/5 yrs+!** |
 | **B–F** | Short-horizon physics (`BO/α/Tunnel/CSD`) | 15m–4h, 4.5y 6c | **FAIL TK10** | All 15m–1h triggers `-9.1b` to `-17.3b` net. `CSD` actively reversed (`-6.9b` g at `4h`). `Tunnel×Super` `n=6..15` (tiny) |
+| **U14** | `L1_Iso_H8_AIR03/05` **UNSEEN8** | 24h–48h, 4.5y 14c | **FAIL OOU** | `ORIG6_AIR05_48h` (strict non-overlap) dropped to `DAY +17.1b/+7.1b net (t_day=+1.38, OOS:-1.9b)`. **`UNSEEN8` failed all 5 rows** (`DAY -2.0b` to `-8.7b`, `net -12.0b` to `-18.7b`). Causal `NO_OPP` flipped `-85.0b` on `UNSEEN8`. |
+
+## Run `51853981300` Notes (`exp-l1-universality-14coin`, commit `ef841dd`, job `160313157621`, artifact `17875865063`)
+- **OUT-OF-UNIVERSE VERDICT: FAIL. DO NOT DEPLOY `L1_Iso_H8_AIR05` as a universal rule.**
+- **Strict non-overlapping `48h` on `ORIG6`:** `A_L1_AIR05_HOLD_48h` in `51852297381` used a `24h` cooldown for a `48h` hold (half-overlapping). Fixing to strict `48h` non-overlap dropped `ORIG6_AIR05_48h_b2` from `t_day=+2.48` → **`t_day=+1.38` (`DAY +17.1b / +7.1b net, OOS: -1.9b`)**.
+- **`ORIG6` per-coin `48h` (`AIR05`):** `DOGE +70.6b (t=+2.55, Sh=+1.03)`, `BTC +37.8b (t=+2.07, Sh=+0.72)`, `XRP +19.7b`, `SOL +17.7b (OOS:-63.8b)`, `ETH +14.4b`, `BNB -3.1b`. `ex-SOL` stayed `+19.4b DAY g (t_day=+1.53, OOS:+9.3b)`.
+- **`UNSEEN8` (`AVAX/LINK/ADA/DOT/LTC/ATOM/NEAR/UNI`, zero tuning):** **FAILED EVERY ROW** (`AIR03/05` at `24h/48h`, `b<=2` and `b<=3`): `DAY g = -2.0b` to `-8.7b` (`net = -12.0b` to `-18.7b`, `t_day = -0.17` to `-1.03`). Only `1/8` coins (`NEAR +35.2b`) beat TK10 (`OOS:-28.7b`).
+- **Causal trailing-24h `NO_OPP` filter refuted:** `+48.6b DAY g` on `ORIG6` (`n=315`) flipped to **`-85.0b DAY g`** on `UNSEEN8` (`n=100`).
+- **Project synthesis (18+ experiments, zero real money risked):** no taker-fee (**TK10**) directional rule across `10s–48h` has passed **OOS + bear + `t_day >= 2.0` + out-of-universe**. Only genuine remaining avenues: (a) structural/non-directional (funding/basis carry, cross-exchange arb), or (b) fundamentally richer features (order-book microstructure / liquidation heatmaps / macro regimes) rather than OHLCV+OI alone.
 
 ## Run `51852297381` Notes (`exp-l1-stress-and-fastphys-6coin`, commit `3b10185`, job `160307751766`, artifact `17874078678`)
 - **First genuine causal PASSES across 4.5 years at TK10 (`2022-01-01` → `2026-06-30`, 6 coins):**
